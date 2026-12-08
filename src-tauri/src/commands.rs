@@ -290,11 +290,15 @@ pub async fn capture_hotkey(core: State<'_, Shared>) -> R<String> {
 
 #[tauri::command]
 pub fn open_permission(kind: String) {
+    if kind == "accessibility" {
+        crate::permission_guide::show_accessibility_guide();
+    }
     permissions::open(&kind);
 }
 
 #[tauri::command]
 pub fn reset_accessibility() {
+    crate::permission_guide::show_accessibility_guide();
     permissions::reset_accessibility();
 }
 

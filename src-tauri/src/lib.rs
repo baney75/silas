@@ -2,6 +2,7 @@ pub mod commands;
 pub mod host;
 #[cfg(target_os = "linux")]
 pub mod layer;
+pub mod permission_guide;
 #[cfg(test)]
 mod settings_bench;
 pub mod tray;

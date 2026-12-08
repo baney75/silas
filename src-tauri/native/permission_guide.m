@@ -1,0 +1,596 @@
+// Floating macOS permission guide for Silas: docks beside System Settings with
+// a draggable Silas.app row tile so the user can drop Silas straight into the
+// Accessibility list, hides behind Touch ID or password sheets, retries cold
+// Settings launches, and brings Silas back once Accessibility turns on.
+
+#import <AppKit/AppKit.h>
+#import <ApplicationServices/ApplicationServices.h>
+#import <CoreGraphics/CoreGraphics.h>
+#import <QuartzCore/QuartzCore.h>
+#import <stdbool.h>
+#import <stdint.h>
+#import <stdlib.h>
+#import <unistd.h>
+
+typedef struct {
+    double x;
+    double y;
+    double width;
+    double height;
+} SilasGuideRect;
+
+typedef struct {
+    int32_t pid;
+    int32_t layer;
+    double alpha;
+    SilasGuideRect frame;
+    bool is_settings_owner;
+    bool is_system_prompt_owner;
+    bool is_ignored_chrome;
+} SilasGuideWindowInfo;
+
+typedef struct {
+    bool has_settings_frame;
+    SilasGuideRect settings_frame;
+    bool has_blocking_sheet_or_prompt;
+} SilasGuideWindowAnalysis;
+
+static NSString *const kSettingsBundleID = @"com.apple.systempreferences";
+static NSString *const kAccessibilityURL =
+    @"x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility";
+
+static NSPanel *gPanel;
+static NSTimer *gTimer;
+static BOOL gUserMoved;
+static BOOL gPlacing;
+static BOOL gDone;
+static BOOL gSawSettings;
+static CFTimeInterval gStartedAt;
+static CFTimeInterval gMissingSince;
+static CFTimeInterval gDoneSince;
+static NSUInteger gSettingsRequest;
+static NSTextField *gTitleLabel;
+static NSView *gDragRow;
+static NSTextField *gFallbackLabel;
+
+static BOOL accessibilityRenamed(void) {
+    NSOperatingSystemVersion v = {27, 0, 0};
+    return [NSProcessInfo.processInfo isOperatingSystemAtLeastVersion:v];
+}
+
+static BOOL accessibilityProtected(void) {
+    NSOperatingSystemVersion v = {27, 3, 0};
+    return [NSProcessInfo.processInfo isOperatingSystemAtLeastVersion:v];
+}
+
+static NSString *accessibilityListName(void) {
+    if (accessibilityProtected()) {
+        return @"System & App Protection Override";
+    }
+    return accessibilityRenamed() ? @"Device Control and Data Access" : @"Accessibility";
+}
+
+static BOOL isDarkAppearance(NSAppearance *appearance) {
+    NSAppearanceName match = [appearance bestMatchFromAppearancesWithNames:@[
+        NSAppearanceNameAqua,
+        NSAppearanceNameDarkAqua,
+    ]];
+    return [match isEqualToString:NSAppearanceNameDarkAqua];
+}
+
+static NSString *displayAppName(NSURL *bundleURL) {
+    NSString *name = [[NSFileManager defaultManager] displayNameAtPath:bundleURL.path];
+    if ([name.pathExtension.lowercaseString isEqualToString:@"app"]) {
+        name = name.stringByDeletingPathExtension;
+    }
+    return name.length > 0 ? name : @"Silas";
+}
+
+@interface SilasDragRowView : NSView <NSDraggingSource>
+@property(nonatomic, strong) NSURL *bundleURL;
+@property(nonatomic, strong) NSImage *appIcon;
+@property(nonatomic, copy) NSString *appName;
+@property(nonatomic, strong) NSEvent *mouseDownEvent;
+@end
+
+@implementation SilasDragRowView
+
+- (instancetype)initWithFrame:(NSRect)frame bundleURL:(NSURL *)bundleURL {
+    self = [super initWithFrame:frame];
+    if (self) {
+        _bundleURL = bundleURL;
+        _appIcon = [[NSWorkspace sharedWorkspace] iconForFile:bundleURL.path];
+        _appIcon.size = NSMakeSize(30, 30);
+        _appName = displayAppName(bundleURL);
+    }
+    return self;
+}
+
+- (BOOL)acceptsFirstMouse:(NSEvent *)event {
+    (void)event;
+    return YES;
+}
+
+- (BOOL)mouseDownCanMoveWindow {
+    return NO;
+}
+
+- (void)resetCursorRects {
+    [self addCursorRect:self.bounds cursor:NSCursor.openHandCursor];
+}
+
+- (void)drawRect:(NSRect)dirtyRect {
+    [super drawRect:dirtyRect];
+    BOOL dark = isDarkAppearance(self.effectiveAppearance);
+    NSRect rect = NSInsetRect(self.bounds, 0.5, 0.5);
+    NSBezierPath *pill = [NSBezierPath bezierPathWithRoundedRect:rect xRadius:9 yRadius:9];
+    [[NSColor colorWithWhite:(dark ? 0.20 : 0.91) alpha:1.0] setFill];
+    [pill fill];
+    [[NSColor colorWithWhite:(dark ? 1.0 : 0.0) alpha:(dark ? 0.14 : 0.12)] setStroke];
+    pill.lineWidth = 1.0;
+    [pill stroke];
+
+    CGFloat iconY = floor((self.bounds.size.height - 30.0) / 2.0);
+    [self.appIcon drawInRect:NSMakeRect(10.0, iconY, 30.0, 30.0)];
+
+    NSDictionary *nameAttrs = @{
+        NSFontAttributeName: [NSFont systemFontOfSize:13.0 weight:NSFontWeightSemibold],
+        NSForegroundColorAttributeName: [NSColor colorWithWhite:(dark ? 0.95 : 0.12) alpha:1.0],
+    };
+    NSSize nameSize = [self.appName sizeWithAttributes:nameAttrs];
+    CGFloat textY = floor((self.bounds.size.height - nameSize.height) / 2.0);
+    [self.appName drawAtPoint:NSMakePoint(48.0, textY) withAttributes:nameAttrs];
+
+    NSDictionary *hintAttrs = @{
+        NSFontAttributeName: [NSFont systemFontOfSize:11.0 weight:NSFontWeightMedium],
+        NSForegroundColorAttributeName: [NSColor colorWithWhite:(dark ? 0.68 : 0.42) alpha:1.0],
+    };
+    NSString *hint = @"Drag";
+    NSSize hintSize = [hint sizeWithAttributes:hintAttrs];
+    CGFloat hintX = self.bounds.size.width - hintSize.width - 12.0;
+    if (hintX > 48.0 + nameSize.width + 8.0) {
+        [hint drawAtPoint:NSMakePoint(hintX, floor((self.bounds.size.height - hintSize.height) / 2.0))
+           withAttributes:hintAttrs];
+    }
+}
+
+- (void)mouseDown:(NSEvent *)event {
+    self.mouseDownEvent = event;
+}
+
+- (void)mouseDragged:(NSEvent *)event {
+    if (self.mouseDownEvent == nil) {
+        return;
+    }
+    CGFloat dx = event.locationInWindow.x - self.mouseDownEvent.locationInWindow.x;
+    CGFloat dy = event.locationInWindow.y - self.mouseDownEvent.locationInWindow.y;
+    if (hypot(dx, dy) < 3.0) {
+        return;
+    }
+    NSDraggingItem *item = [[NSDraggingItem alloc] initWithPasteboardWriter:self.bundleURL];
+    NSBitmapImageRep *rep = [self bitmapImageRepForCachingDisplayInRect:self.bounds];
+    [self cacheDisplayInRect:self.bounds toBitmapImageRep:rep];
+    NSImage *snapshot = [[NSImage alloc] initWithSize:self.bounds.size];
+    [snapshot addRepresentation:rep];
+    [item setDraggingFrame:self.bounds contents:snapshot];
+
+    NSDraggingSession *session = [self beginDraggingSessionWithItems:@[ item ]
+                                                               event:self.mouseDownEvent
+                                                              source:self];
+    session.animatesToStartingPositionsOnCancelOrFail = YES;
+    session.draggingFormation = NSDraggingFormationNone;
+    self.mouseDownEvent = nil;
+}
+
+- (NSDragOperation)draggingSession:(NSDraggingSession *)session
+    sourceOperationMaskForDraggingContext:(NSDraggingContext)context {
+    (void)session;
+    return context == NSDraggingContextOutsideApplication
+        ? (NSDragOperationCopy | NSDragOperationLink | NSDragOperationGeneric)
+        : NSDragOperationNone;
+}
+
+@end
+
+@interface SilasGuidePanel : NSPanel
+@end
+
+@implementation SilasGuidePanel
+- (BOOL)canBecomeKeyWindow { return NO; }
+- (BOOL)canBecomeMainWindow { return NO; }
+@end
+
+static void closeGuideOnMain(void);
+
+@interface SilasGuideDelegate : NSObject <NSWindowDelegate>
+@end
+
+@implementation SilasGuideDelegate
+- (void)windowDidMove:(NSNotification *)notification {
+    (void)notification;
+    if (!gPlacing) {
+        gUserMoved = YES;
+    }
+}
+- (void)dismissGuide:(id)sender {
+    (void)sender;
+    closeGuideOnMain();
+}
+@end
+
+static SilasGuideDelegate *gDelegate;
+
+static BOOL isSystemPromptOwner(NSString *owner) {
+    return [owner isEqualToString:@"SecurityAgent"] ||
+           [owner isEqualToString:@"CoreServicesUIAgent"] ||
+           [owner isEqualToString:@"LocalAuthenticationUIAgent"] ||
+           [owner isEqualToString:@"UniversalAccessAuthWarn"] ||
+           [owner isEqualToString:@"Open and Save Panel Service"] ||
+           [owner isEqualToString:@"UserNotificationCenter"];
+}
+
+static BOOL isIgnoredChromeOwner(NSString *owner) {
+    return [owner isEqualToString:@"Window Server"] ||
+           [owner isEqualToString:@"Dock"] ||
+           [owner isEqualToString:@"Control Center"] ||
+           [owner isEqualToString:@"SystemUIServer"] ||
+           [owner isEqualToString:@"Notification Center"];
+}
+
+static bool rectsIntersect(SilasGuideRect a, SilasGuideRect b) {
+    return a.x < b.x + b.width &&
+           a.x + a.width > b.x &&
+           a.y < b.y + b.height &&
+           a.y + a.height > b.y;
+}
+
+static SilasGuideWindowAnalysis analyzeWindows(
+    const SilasGuideWindowInfo *windows,
+    size_t count,
+    int32_t self_pid
+) {
+    SilasGuideWindowAnalysis out = { false, {0, 0, 0, 0}, false };
+    if (windows == NULL || count == 0) {
+        return out;
+    }
+    size_t settingsIndex = count;
+    double bestArea = 0.0;
+    for (size_t i = 0; i < count; i++) {
+        SilasGuideWindowInfo w = windows[i];
+        if (!w.is_settings_owner || w.layer != 0 || w.alpha <= 0.01) continue;
+        if (w.frame.width < 300.0 || w.frame.height < 200.0) continue;
+        double area = w.frame.width * w.frame.height;
+        if (!out.has_settings_frame || area > bestArea) {
+            out.has_settings_frame = true;
+            out.settings_frame = w.frame;
+            settingsIndex = i;
+            bestArea = area;
+        }
+    }
+    size_t settingsVisible = 0;
+    for (size_t i = 0; i < count; i++) {
+        SilasGuideWindowInfo w = windows[i];
+        if (w.alpha <= 0.01 || w.frame.width < 100.0 || w.frame.height < 60.0) continue;
+        if (w.is_settings_owner) {
+            if (w.layer >= 0 && w.layer < 24) {
+                settingsVisible += 1;
+                if (w.layer > 0) out.has_blocking_sheet_or_prompt = true;
+            }
+            continue;
+        }
+        if (w.is_system_prompt_owner && w.layer >= 0) {
+            out.has_blocking_sheet_or_prompt = true;
+            continue;
+        }
+        if (!out.has_settings_frame || w.is_ignored_chrome || w.pid == self_pid) continue;
+        if (rectsIntersect(w.frame, out.settings_frame)) {
+            if (w.layer == 8 || (w.layer == 0 && i < settingsIndex)) {
+                out.has_blocking_sheet_or_prompt = true;
+            }
+        }
+    }
+    if (settingsVisible > 1) {
+        out.has_blocking_sheet_or_prompt = true;
+    }
+    return out;
+}
+
+static SilasGuideWindowAnalysis inspectSettingsWindows(void) {
+    NSArray<NSRunningApplication *> *apps =
+        [NSRunningApplication runningApplicationsWithBundleIdentifier:kSettingsBundleID];
+    pid_t settingsPID = apps.count > 0 ? apps.firstObject.processIdentifier : 0;
+    NSArray *windows = CFBridgingRelease(CGWindowListCopyWindowInfo(
+        kCGWindowListOptionOnScreenOnly | kCGWindowListExcludeDesktopElements,
+        kCGNullWindowID
+    ));
+    size_t count = (size_t)windows.count;
+    if (count == 0) {
+        return analyzeWindows(NULL, 0, (int32_t)getpid());
+    }
+    SilasGuideWindowInfo *entries = calloc(count, sizeof(SilasGuideWindowInfo));
+    if (entries == NULL) {
+        return analyzeWindows(NULL, 0, (int32_t)getpid());
+    }
+    size_t valid = 0;
+    for (NSDictionary *w in windows) {
+        CGRect frame;
+        if (!CGRectMakeWithDictionaryRepresentation((__bridge CFDictionaryRef)w[(id)kCGWindowBounds], &frame)) {
+            continue;
+        }
+        NSString *owner = w[(id)kCGWindowOwnerName] ?: @"";
+        int32_t pid = (int32_t)[w[(id)kCGWindowOwnerPID] intValue];
+        int32_t layer = (int32_t)[w[(id)kCGWindowLayer] integerValue];
+        NSNumber *alphaNum = w[(id)kCGWindowAlpha];
+        double alpha = alphaNum != nil ? alphaNum.doubleValue : 1.0;
+        BOOL isSettings = (settingsPID > 0 && pid == (int32_t)settingsPID) ||
+                          [owner isEqualToString:@"System Settings"] ||
+                          [owner isEqualToString:@"System Preferences"];
+        entries[valid++] = (SilasGuideWindowInfo){
+            .pid = pid,
+            .layer = layer,
+            .alpha = alpha,
+            .frame = { frame.origin.x, frame.origin.y, frame.size.width, frame.size.height },
+            .is_settings_owner = isSettings,
+            .is_system_prompt_owner = isSystemPromptOwner(owner),
+            .is_ignored_chrome = isIgnoredChromeOwner(owner),
+        };
+    }
+    SilasGuideWindowAnalysis res = analyzeWindows(entries, valid, (int32_t)getpid());
+    free(entries);
+    return res;
+}
+
+static NSRect appKitRect(SilasGuideRect server) {
+    NSScreen *primary = NSScreen.screens.firstObject;
+    if (primary == nil) {
+        return NSMakeRect(server.x, server.y, server.width, server.height);
+    }
+    return NSMakeRect(
+        server.x,
+        primary.frame.size.height - server.y - server.height,
+        server.width,
+        server.height
+    );
+}
+
+static CGFloat clampCG(CGFloat v, CGFloat lo, CGFloat hi) {
+    if (lo > hi) return lo;
+    return MIN(MAX(v, lo), hi);
+}
+
+static NSRect placeBesideSettings(NSRect settings, NSSize panelSize, BOOL protectedMode) {
+    const CGFloat gap = 12.0;
+    NSScreen *bestScreen = NSScreen.mainScreen ?: NSScreen.screens.firstObject;
+    CGFloat bestOverlap = -1.0;
+    for (NSScreen *s in NSScreen.screens) {
+        NSRect inter = NSIntersectionRect(s.visibleFrame, settings);
+        CGFloat area = NSIsEmptyRect(inter) ? 0.0 : inter.size.width * inter.size.height;
+        if (area > bestOverlap) {
+            bestOverlap = area;
+            bestScreen = s;
+        }
+    }
+    NSRect visible = bestScreen != nil ? bestScreen.visibleFrame : settings;
+    if (protectedMode) {
+        CGFloat x = clampCG(NSMidX(settings) - panelSize.width / 2.0, visible.origin.x + gap,
+                            NSMaxX(visible) - panelSize.width - gap);
+        NSRect above = NSMakeRect(x, NSMaxY(settings) + gap, panelSize.width, panelSize.height);
+        if (NSContainsRect(visible, above)) return above;
+        NSRect below = NSMakeRect(x, settings.origin.y - gap - panelSize.height, panelSize.width, panelSize.height);
+        if (NSContainsRect(visible, below)) return below;
+        CGFloat topY = clampCG(NSMaxY(visible) - panelSize.height - gap, visible.origin.y + gap,
+                               NSMaxY(visible) - panelSize.height - gap);
+        return NSMakeRect(x, topY, panelSize.width, panelSize.height);
+    }
+    CGFloat topY = MIN(NSMaxY(settings) - 52.0, NSMaxY(visible)) - panelSize.height;
+    CGFloat y = clampCG(topY, visible.origin.y + gap, NSMaxY(visible) - panelSize.height - gap);
+    NSRect right = NSMakeRect(NSMaxX(settings) + gap, y, panelSize.width, panelSize.height);
+    if (NSContainsRect(visible, right)) return right;
+    NSRect left = NSMakeRect(settings.origin.x - gap - panelSize.width, y, panelSize.width, panelSize.height);
+    if (NSContainsRect(visible, left)) return left;
+    CGFloat x = clampCG(settings.origin.x, visible.origin.x + gap, NSMaxX(visible) - panelSize.width - gap);
+    NSRect below = NSMakeRect(x, settings.origin.y - gap - panelSize.height, panelSize.width, panelSize.height);
+    if (NSContainsRect(visible, below)) return below;
+    NSRect above = NSMakeRect(x, NSMaxY(settings) + gap, panelSize.width, panelSize.height);
+    if (NSContainsRect(visible, above)) return above;
+    return NSMakeRect(settings.origin.x + gap,
+                      clampCG(settings.origin.y + gap, visible.origin.y + gap, NSMaxY(visible) - panelSize.height - gap),
+                      panelSize.width, panelSize.height);
+}
+
+static void openAccessibilityPaneWithRetry(void) {
+    NSURL *url = [NSURL URLWithString:kAccessibilityURL];
+    if (url == nil) return;
+    BOOL cold = [NSRunningApplication runningApplicationsWithBundleIdentifier:kSettingsBundleID].count == 0;
+    NSUInteger req = ++gSettingsRequest;
+    [[NSWorkspace sharedWorkspace] openURL:url];
+    if (!cold) return;
+    for (NSNumber *delay in @[ @0.45, @1.25 ]) {
+        dispatch_after(
+            dispatch_time(DISPATCH_TIME_NOW, (int64_t)(delay.doubleValue * NSEC_PER_SEC)),
+            dispatch_get_main_queue(),
+            ^{
+                if (req == gSettingsRequest) {
+                    [[NSWorkspace sharedWorkspace] openURL:url];
+                }
+            }
+        );
+    }
+}
+
+static void buildPanelIfNeeded(NSURL *bundleURL) {
+    if (gPanel != nil) return;
+    const NSSize size = NSMakeSize(286.0, 112.0);
+    gPanel = [[SilasGuidePanel alloc]
+        initWithContentRect:NSMakeRect(0, 0, size.width, size.height)
+                  styleMask:(NSWindowStyleMaskNonactivatingPanel | NSWindowStyleMaskBorderless)
+                    backing:NSBackingStoreBuffered
+                      defer:YES];
+    gPanel.floatingPanel = YES;
+    gPanel.level = NSFloatingWindowLevel;
+    gPanel.hidesOnDeactivate = NO;
+    gPanel.becomesKeyOnlyIfNeeded = YES;
+    gPanel.worksWhenModal = YES;
+    gPanel.opaque = NO;
+    gPanel.backgroundColor = NSColor.clearColor;
+    gPanel.hasShadow = YES;
+    gPanel.movable = YES;
+    gPanel.movableByWindowBackground = YES;
+    gPanel.releasedWhenClosed = NO;
+    gPanel.collectionBehavior =
+        NSWindowCollectionBehaviorFullScreenAuxiliary |
+        NSWindowCollectionBehaviorTransient |
+        NSWindowCollectionBehaviorIgnoresCycle;
+    gDelegate = [[SilasGuideDelegate alloc] init];
+    gPanel.delegate = gDelegate;
+
+    NSVisualEffectView *bg = [[NSVisualEffectView alloc] initWithFrame:NSMakeRect(0, 0, size.width, size.height)];
+    bg.material = NSVisualEffectMaterialPopover;
+    bg.blendingMode = NSVisualEffectBlendingModeBehindWindow;
+    bg.state = NSVisualEffectStateActive;
+    bg.wantsLayer = YES;
+    bg.layer.cornerRadius = 12.0;
+    bg.layer.masksToBounds = YES;
+    bg.layer.borderWidth = 1.0;
+    bg.layer.borderColor = [NSColor.separatorColor CGColor];
+
+    gTitleLabel = [NSTextField wrappingLabelWithString:@"Drag Silas into the list, then switch it on"];
+    gTitleLabel.frame = NSMakeRect(14.0, 62.0, size.width - 48.0, 38.0);
+    gTitleLabel.font = [NSFont systemFontOfSize:12.0 weight:NSFontWeightSemibold];
+    gTitleLabel.textColor = NSColor.labelColor;
+    [bg addSubview:gTitleLabel];
+
+    NSButton *closeBtn = [NSButton buttonWithTitle:@"×" target:gDelegate action:@selector(dismissGuide:)];
+    closeBtn.bordered = NO;
+    closeBtn.frame = NSMakeRect(size.width - 30.0, size.height - 30.0, 22.0, 22.0);
+    closeBtn.font = [NSFont systemFontOfSize:15.0 weight:NSFontWeightMedium];
+    [bg addSubview:closeBtn];
+
+    gDragRow = [[SilasDragRowView alloc] initWithFrame:NSMakeRect(14.0, 12.0, size.width - 28.0, 44.0)
+                                             bundleURL:bundleURL];
+    [bg addSubview:gDragRow];
+
+    gFallbackLabel = [NSTextField wrappingLabelWithString:@"Click + in Applications, pick Silas, then switch it on."];
+    gFallbackLabel.frame = NSMakeRect(14.0, 14.0, size.width - 28.0, 38.0);
+    gFallbackLabel.font = [NSFont systemFontOfSize:11.0 weight:NSFontWeightRegular];
+    gFallbackLabel.textColor = NSColor.secondaryLabelColor;
+    gFallbackLabel.hidden = YES;
+    [bg addSubview:gFallbackLabel];
+
+    gPanel.contentView = bg;
+}
+
+static void closeGuideOnMain(void) {
+    gSettingsRequest += 1;
+    [gTimer invalidate];
+    gTimer = nil;
+    gDone = NO;
+    gSawSettings = NO;
+    gUserMoved = NO;
+    gMissingSince = 0;
+    gDoneSince = 0;
+    if (gPanel != nil && gPanel.isVisible) {
+        [gPanel orderOut:nil];
+    }
+}
+
+static void tickGuide(void) {
+    CFTimeInterval now = CACurrentMediaTime();
+    BOOL granted = AXIsProcessTrusted();
+    SilasGuideWindowAnalysis analysis = inspectSettingsWindows();
+
+    if (granted) {
+        if (!gDone) {
+            gDone = YES;
+            gDoneSince = now;
+            gTitleLabel.stringValue = @"Silas is on";
+            gDragRow.hidden = YES;
+            gFallbackLabel.hidden = YES;
+            [NSApp activateIgnoringOtherApps:YES];
+        }
+        if (now - gDoneSince >= 1.1) {
+            closeGuideOnMain();
+            return;
+        }
+    }
+
+    if (!analysis.has_settings_frame) {
+        if (!gSawSettings) {
+            if (now - gStartedAt > 10.0) {
+                closeGuideOnMain();
+            }
+            return;
+        }
+        if (gMissingSince == 0) {
+            gMissingSince = now;
+        } else if (now - gMissingSince >= 0.8) {
+            closeGuideOnMain();
+        }
+        return;
+    }
+
+    gSawSettings = YES;
+    gMissingSince = 0;
+
+    if (analysis.has_blocking_sheet_or_prompt) {
+        if (gPanel != nil && gPanel.isVisible) {
+            [gPanel orderOut:nil];
+        }
+        return;
+    }
+
+    if (!gUserMoved) {
+        NSRect settingsAppKit = appKitRect(analysis.settings_frame);
+        NSRect target = placeBesideSettings(settingsAppKit, gPanel.frame.size, accessibilityProtected());
+        gPlacing = YES;
+        [gPanel setFrame:target display:YES];
+        gPlacing = NO;
+    }
+    if (!gPanel.isVisible) {
+        [gPanel orderFrontRegardless];
+    }
+}
+
+void silas_permission_guide_show(void) {
+    dispatch_async(dispatch_get_main_queue(), ^{
+        openAccessibilityPaneWithRetry();
+        NSURL *bundleURL = NSBundle.mainBundle.bundleURL;
+        if (![bundleURL.pathExtension.lowercaseString isEqualToString:@"app"]) {
+            return;
+        }
+        if (AXIsProcessTrusted()) {
+            return;
+        }
+        buildPanelIfNeeded(bundleURL);
+        BOOL protectedMode = accessibilityProtected();
+        gDone = NO;
+        gSawSettings = NO;
+        gUserMoved = NO;
+        gStartedAt = CACurrentMediaTime();
+        gMissingSince = 0;
+        gDoneSince = 0;
+        if (protectedMode) {
+            gTitleLabel.stringValue = [NSString stringWithFormat:@"Click + in %@ and pick Silas", accessibilityListName()];
+            gDragRow.hidden = YES;
+            gFallbackLabel.hidden = NO;
+        } else {
+            gTitleLabel.stringValue = @"Drag Silas into the list, then switch it on";
+            gDragRow.hidden = NO;
+            gFallbackLabel.hidden = YES;
+        }
+        [gTimer invalidate];
+        gTimer = [NSTimer scheduledTimerWithTimeInterval:0.25
+                                                 repeats:YES
+                                                   block:^(NSTimer *t) {
+            (void)t;
+            tickGuide();
+        }];
+        [[NSRunLoop mainRunLoop] addTimer:gTimer forMode:NSRunLoopCommonModes];
+    });
+}
+
+void silas_permission_guide_close(void) {
+    dispatch_async(dispatch_get_main_queue(), ^{
+        closeGuideOnMain();
+    });
+}
