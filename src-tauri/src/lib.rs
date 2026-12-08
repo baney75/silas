@@ -115,8 +115,9 @@ pub fn run() {
             let onboarded = core.settings.lock().onboarded;
             if !background || !onboarded {
                 show_main(&handle);
-                // Reopened by Fix Permission: the stale entry is gone, so ask once here.
+                // Reopened by Fix Permission: the stale entry is gone, so ask once and show the drag guide.
                 if std::env::args().any(|a| a == permissions::FIX_RELAUNCH_ARG) {
+                    crate::permission_guide::show_accessibility_guide();
                     permissions::after_fix_relaunch();
                 }
             } else {
