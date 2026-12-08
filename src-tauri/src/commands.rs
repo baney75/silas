@@ -290,11 +290,15 @@ pub async fn capture_hotkey(core: State<'_, Shared>) -> R<String> {
 
 #[tauri::command]
 pub fn open_permission(kind: String) {
+    if kind == "accessibility" {
+        crate::permission_guide::show_accessibility_guide();
+    }
     permissions::open(&kind);
 }
 
 #[tauri::command]
 pub fn reset_accessibility() {
+    crate::permission_guide::show_accessibility_guide();
     permissions::reset_accessibility();
 }
 
@@ -311,6 +315,7 @@ pub fn fix_accessibility(app: AppHandle) {
     let Some(bundle) = bundle else {
         // A dev build has no bundle to reopen; ask from this process instead.
         log::info!(target: "silas.permissions", "fix: no app bundle to reopen; asking from this process");
+        crate::permission_guide::show_accessibility_guide();
         permissions::after_fix_relaunch();
         return;
     };
@@ -333,6 +338,7 @@ pub fn fix_accessibility(app: AppHandle) {
         }
         Err(e) => {
             log::warn!(target: "silas.permissions", "fix: could not reopen Silas ({e}); asking from this process");
+            crate::permission_guide::show_accessibility_guide();
             permissions::after_fix_relaunch();
         }
     }

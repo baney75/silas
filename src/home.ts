@@ -121,16 +121,14 @@ export function mountHome(root: HTMLElement, go: Navigate): () => void {
                 // on keeps that build's signature, so only clearing the entry fixes it.
                 ...(s.platform === "macos"
                   ? [
-                      " Click Fix Permission. Silas clears its old Accessibility entry and reopens, then macOS asks once. Click Open System Settings in that prompt and turn on Silas.",
-                      h("p", { class: "banner-note" }, "If that doesn't work, fix it by hand:"),
+                      " Click Open Settings and drag Silas from the floating guide into the Accessibility list, then switch it on. If Silas already looks on from an older build, click Fix Permission to clear the old entry and reopen Settings with the guide.",
+                      h("p", { class: "banner-note" }, "Without dragging (or if an old entry stays stuck):"),
                       h(
                         "ol",
                         { class: "banner-steps" },
                         h("li", null, "Click Open Settings."),
-                        h("li", null, "Select Silas in the list."),
-                        h("li", null, "Click the minus (-) button to remove it."),
-                        h("li", null, "Click plus (+) and add Silas from Applications."),
-                        h("li", null, "Turn on the switch next to Silas."),
+                        h("li", null, "If Silas is already listed, select it and click minus (-) to remove it."),
+                        h("li", null, "Drag Silas from the floating guide (or click plus (+) and add Silas from Applications), then switch it on."),
                       ),
                     ]
                   : [` ${s.detail ?? ""}`]),
