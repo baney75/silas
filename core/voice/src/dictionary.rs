@@ -338,6 +338,21 @@ fn ends_sentence(t: &Tok) -> bool {
 
 // ---------------------------------------------------------------- applying
 
+/// The key already folds spoken digits and strips decimal separators.
+fn number_key(key: &str) -> bool {
+    !key.is_empty() && key.chars().all(char::is_numeric)
+}
+
+/// Normalization makes "ER", "E.R." and "er" identical. Check the spelling and
+/// the preceding number before dropping an apparent hesitation.
+fn initials_or_unit(t: &Tok, prev: Option<&Tok>) -> bool {
+    let initials = t.core.chars().filter(|c| c.is_uppercase()).count() >= 2
+        && !t.core.chars().any(char::is_lowercase);
+    initials
+        || (matches!(t.core.as_str(), "mm" | "Ah")
+            && prev.is_some_and(|p| p.post.is_empty() && number_key(&p.key())))
+}
+
 impl Dictionary {
     /// Turn the engine's text into what Silas types.
     pub fn apply(&mut self, text: &str, remove_fillers: bool) -> String {
@@ -357,7 +372,8 @@ impl Dictionary {
         let mut out: Vec<Tok> = Vec::with_capacity(toks.len());
         let mut capitalize_next = false;
         for (i, t) in toks.into_iter().enumerate() {
-            if fillers.contains(&t.key()) && !t.key().is_empty() {
+            let key = t.key();
+            if !key.is_empty() && fillers.contains(&key) && !initials_or_unit(&t, out.last()) {
                 // "Um, so" → "So"; "and, um, then" → "and then"; "done um." → "done."
                 let sentence_start = i == 0 || out.last().is_some_and(ends_sentence);
                 if sentence_start && starts_upper(&t.core) {
@@ -860,12 +876,13 @@ fn drop_stutters(mut toks: Vec<Tok>) -> Vec<Tok> {
     let mut out: Vec<Tok> = Vec::with_capacity(toks.len());
     let mut i = 0;
     while i < toks.len() {
+        let key = toks[i].key();
         let mut j = i + 1;
-        while j < toks.len() && toks[j].key() == toks[i].key() && toks[j - 1].post.is_empty() && !toks[i].key().is_empty() {
+        while j < toks.len() && toks[j - 1].post.is_empty() && !key.is_empty() && toks[j].key() == key {
             j += 1;
         }
-        let run = j - i;
-        let key = toks[i].key();
+        // Every digit matters, including a repeated prefix like "5 5 50".
+        let run = if number_key(&key) { 1 } else { j - i };
         // "b b b both" → "both": a run of one letter that starts the next word is a false start.
         let false_start = run >= 2
             && key.len() == 1
@@ -881,7 +898,7 @@ fn drop_stutters(mut toks: Vec<Tok>) -> Vec<Tok> {
             i = j; // the real word may start its own stutter: "t t the the idea"
             continue;
         }
-        if run >= 3 || (run == 2 && STUTTER.contains(&toks[i].key().as_str())) {
+        if run >= 3 || (run == 2 && STUTTER.contains(&key.as_str())) {
             let mut kept = toks[i].clone();
             kept.post = toks[j - 1].post.clone();
             out.push(kept);
@@ -1014,6 +1031,41 @@ mod tests {
         );
         assert_eq!(d.apply("This is done um.", true), "This is done.");
         assert_eq!(d.apply("Um", true), "");
+    }
+
+    #[test]
+    fn cleanup_preserves_numbers_units_and_initials() {
+        let mut d = Dictionary::default();
+        for text in [
+            // Silas's raw transcript for longform-0009 in the 250-clip benchmark.
+            "Please call me at five five five 212-4480 before Friday.",
+            "Code 5 5 5 1.",
+            "5 5 50",
+            "0 zero 0 9",
+            "12 12 12",
+            "1.5 1.5 1.5",
+            "Use a 5 mm bolt.",
+            "Cut to 2.5 mm by 8 mm.",
+            "Make it five mm.",
+            "A 10 Ah battery.",
+            "Check with E.R. first.",
+            "Try an M&M.",
+        ] {
+            assert_eq!(d.apply(text, true), text);
+        }
+        for (heard, expected) in [
+            ("5 uh 5 5", "5 5 5"),
+            ("Um, take him to the ER.", "Take him to the ER."),
+            ("I have 3 uh questions.", "I have 3 questions."),
+            ("About 20 um people.", "About 20 people."),
+            ("We need 5, mm, chairs.", "We need 5, chairs."),
+            ("Mm, it is, ah, ready.", "It is, ready."),
+            ("Er, I think so.", "I think so."),
+            ("b b both agree.", "both agree."),
+            ("the the the end", "the end"),
+        ] {
+            assert_eq!(d.apply(heard, true), expected, "{heard}");
+        }
     }
 
     #[test]
