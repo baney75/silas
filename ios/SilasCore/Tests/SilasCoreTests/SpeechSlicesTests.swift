@@ -25,7 +25,7 @@ final class SpeechSlicesTests: XCTestCase {
     }
 
     func testShortSpeechAndEmptyText() async throws {
-        for count in [30, second, 15 * second, 16 * second] {
+        for count in [30, second, 15 * second] {
             let audio = Array(signal(17).prefix(count))
             var calls = 0
             let text = try await SpeechSlices().transcribe(audio) { samples in
@@ -38,6 +38,39 @@ final class SpeechSlicesTests: XCTestCase {
         }
         let empty = try await SpeechSlices().transcribe(signal(43)) { _ in "" }
         XCTAssertEqual(empty, "")
+    }
+
+    func testOverlapThresholdAndQuietSpeech() {
+        for n in [15 * second, 15 * second + 1, 16 * second] {
+            let parts = SpeechSlices.ranges(Array(signal(16).prefix(n)))
+            XCTAssertEqual(parts.count, n > 15 * second ? 2 : 1)
+        }
+        var audio = [Float](repeating: 0.2, count: 15 * second + 1)
+        for i in 230_000..<234_000 { audio[i] = 0 }
+        XCTAssertEqual(SpeechSlices.ranges(audio), [audio.indices])
+        for i in second..<audio.count { audio[i] = 0.002 }
+        XCTAssertEqual(SpeechSlices.ranges(audio), [audio.indices])
+    }
+
+    func testUnbrokenOpeningAndSilentResultDoNotDisableLaterReuse() async throws {
+        let session = SpeechSlices()
+        var audio = [Float](repeating: 0.2, count: 60 * second)
+        for gap in [18, 30, 42, 54] {
+            for i in (gap * second - 2000)..<(gap * second + 2000) { audio[i] = 0 }
+        }
+        let parts = SpeechSlices.ranges(audio)
+        XCTAssertEqual(parts.count, 5)
+        XCTAssertGreaterThan(parts[0].count, 17 * second)
+        var calls = 0
+        func decode(_ piece: [Float]) async throws -> String {
+            calls += 1
+            return piece.count > 17 * second ? "" : String(calls)
+        }
+        let first = try await session.transcribe(audio, decode: decode)
+        XCTAssertEqual(first, "2 3 4 5")
+        let last = try await session.transcribe(audio + [0.2], decode: decode)
+        XCTAssertEqual(last, "2 3 4 7")
+        XCTAssertEqual(calls, 7)
     }
 
     func testGrowingInputReusesOnlyMatchingCompleteSectionsOfOneSession() async throws {
@@ -89,6 +122,11 @@ final class SpeechSlicesTests: XCTestCase {
             XCTFail("A partial transcript must not be reported as a success")
         } catch Failure.model {}
         XCTAssertEqual(attempts, 2)
+        let recovered = try await session.transcribe(audio) { _ in
+            attempts += 1
+            return String(attempts)
+        }
+        XCTAssertEqual(recovered, "First 3 4 5")
         var retried = [Float]()
         _ = try await SpeechSlices().transcribe(audio) { retried += $0; return "New" }
         XCTAssertEqual(retried, audio)

@@ -6,42 +6,44 @@ public actor SpeechSlices {
         let text: String
     }
 
-    private var completed: [Completed] = []
+    private var completed: [Int: Completed] = [:]
 
     public init() {}
 
     /// FluidAudio 0.9.1 switches to an overlapping token merge above 15 s.
-    /// Aim for a quiet 120 ms between 9 and 15 s. If there is no clear
-    /// pause, let the decoder handle the unbroken speech as before.
+    /// Prefer 9 to 15 s sections. If speech is uninterrupted, keep it
+    /// intact and resume splitting at the next pause with speech on both sides.
     static func ranges(_ audio: [Float]) -> [Range<Int>] {
-        let second = 16_000
+        let second = AudioPadding.minimumSamples
+        guard audio.count > 15 * second else { return [audio.indices] }
         let frame = 320
+        var power: [Float] = []
+        for base in stride(from: 0, to: audio.count - frame + 1, by: frame) {
+            var sum: Float = 0
+            for i in base..<(base + frame) { sum += audio[i] * audio[i] }
+            power.append(sum / Float(frame))
+        }
         var start = 0
         var sections: [Range<Int>] = []
-        while audio.count - start > 16 * second {
-            var power: [Float] = []
-            power.reserveCapacity(750)
-            for base in stride(from: start, to: start + 15 * second, by: frame) {
-                var sum: Float = 0
-                for i in base..<(base + frame) { sum += audio[i] * audio[i] }
-                power.append(sum / Float(frame))
-            }
-            let peak = power.max() ?? 0
-            let limit = min(0.006 * 0.006, peak * 0.04 * 0.04)
+        while audio.count - start * frame > 15 * second {
+            let last = (audio.count - second) / frame
+            let limit = min(0.006 * 0.006, (power[start..<(start + 750)].max() ?? 0) * 0.04 * 0.04)
             var cut: Int?
             var best = Float.infinity
-            for mid in 450...747 {
+            for mid in (start + 450)...last {
+                if mid > start + 747, cut != nil { break }
                 let loudest = power[(mid - 3)..<(mid + 3)].max()!
-                guard loudest < limit else { continue }
-                // Prefer longer sections when the pauses are similarly quiet.
-                let cost = loudest + Float(747 - mid) * limit / 1500
-                if cost < best { best = cost; cut = start + mid * frame }
+                guard loudest < limit,
+                      power[(mid - 50)..<mid].contains(where: { $0 > loudest * 4 }),
+                      power[mid..<(mid + 50)].contains(where: { $0 > loudest * 4 }) else { continue }
+                let cost = loudest + Float(start + 747 - mid) * limit / 1500
+                if cost < best { best = cost; cut = mid }
             }
             guard let cut else { break }
-            sections.append(start..<cut)
+            sections.append((start * frame)..<(cut * frame))
             start = cut
         }
-        sections.append(start..<audio.count)
+        sections.append((start * frame)..<audio.count)
         return sections
     }
 
@@ -54,14 +56,14 @@ public actor SpeechSlices {
             let last = index == parts.count - 1
             let piece = parts.count == 1 ? audio : Array(audio[range])
             let text: String
-            if !last, index < completed.count, completed[index].audio == piece {
-                text = completed[index].text
+            if !last, let cached = completed[index], cached.audio == piece {
+                text = cached.text
             } else {
-                completed.removeLast(max(0, completed.count - index))
+                completed[index] = nil
                 text = try await decode(AudioPadding.padded(piece))
                 try Task.checkCancellation()
-                if !last, index == completed.count, !text.isEmpty {
-                    completed.append(Completed(audio: piece, text: text))
+                if !last, !text.isEmpty {
+                    completed[index] = Completed(audio: piece, text: text)
                 }
             }
             if !text.isEmpty { words.append(text) }
