@@ -312,6 +312,14 @@ def main(argv=None):
                     p.error(f"--record of latency: {f.name} ran on a busy machine (load average {busy:.1f}, over"
                             f" {RIVAL_BUSY_LOAD}); time both sides again when it is quiet, or record --gate accuracy,setup")
         rival = best([measure(load(f), manifest) for f in a.rival_rows], results["metrics"])
+        # Do not combine fresh times with a previous run's CPU or memory figures.
+        # --allow-worse accepts a measured loss, not a missing measurement.
+        if "latency" in gates:
+            for key in ("peak_rss_mb", "cpu_s_per_audio_min"):
+                metric = results["metrics"].get(key)
+                if metric and metric["rival"] is not None and (key not in current or key not in rival):
+                    print(f"not recorded: {key} needs measurements from both engines")
+                    return 1
         fails = [] if a.allow_worse else check(results, current, gates, cpu, new_rival=rival)
         if fails or problems:
             print("\n".join(fails + problems))
