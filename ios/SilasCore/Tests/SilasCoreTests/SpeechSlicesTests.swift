@@ -73,6 +73,35 @@ final class SpeechSlicesTests: XCTestCase {
         XCTAssertEqual(calls, 7)
     }
 
+    func testEarlyAndExtendedPauses() {
+        for (duration, gap) in [(20, (8 * second - 2000)..<(8 * second + 2000)), (25, (11 * second)..<(14 * second))] {
+            var audio = [Float](repeating: 0.2, count: duration * second)
+            for i in gap { audio[i] = 0 }
+            let parts = SpeechSlices.ranges(audio)
+            XCTAssertEqual(parts.count, 2)
+            XCTAssertTrue(gap.contains(parts[0].upperBound))
+            XCTAssertTrue(parts.allSatisfy { (second...15 * second).contains($0.count) })
+        }
+    }
+
+    func testSilentOpeningAllowsLaterPausesAndPreviewReuse() async throws {
+        var audio = [Float](repeating: 0.2, count: 60 * second)
+        for i in 0..<(16 * second) { audio[i] = 0 }
+        for gap in [28, 40, 52] {
+            for i in (gap * second - 2000)..<(gap * second + 2000) { audio[i] = 0 }
+        }
+        let session = SpeechSlices()
+        var calls = 0
+        func decode(_ piece: [Float]) async throws -> String {
+            calls += 1
+            return String(calls)
+        }
+        let preview = try await session.transcribe(audio, decode: decode)
+        XCTAssertEqual(preview, "1 2 3 4")
+        let result = try await session.transcribe(audio + [0.2], decode: decode)
+        XCTAssertEqual(result, "1 2 3 5")
+    }
+
     func testGrowingInputReusesOnlyMatchingCompleteSectionsOfOneSession() async throws {
         let live = SpeechSlices()
         let audio = signal(43)

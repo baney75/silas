@@ -30,8 +30,7 @@ public actor SpeechSlices {
             let limit = min(0.006 * 0.006, (power[start..<(start + 750)].max() ?? 0) * 0.04 * 0.04)
             var cut: Int?
             var best = Float.infinity
-            for mid in (start + 450)...last {
-                if mid > start + 747, cut != nil { break }
+            for mid in (start + 450)...min(start + 747, last) {
                 let loudest = power[(mid - 3)..<(mid + 3)].max()!
                 guard loudest < limit,
                       power[(mid - 50)..<mid].contains(where: { $0 > loudest * 4 }),
@@ -39,12 +38,35 @@ public actor SpeechSlices {
                 let cost = loudest + Float(start + 747 - mid) * limit / 1500
                 if cost < best { best = cost; cut = mid }
             }
-            guard let cut else { break }
+            guard let cut = cut ?? nextPause(power, start: start, last: last) else { break }
             sections.append((start * frame)..<(cut * frame))
             start = cut
         }
         sections.append((start * frame)..<audio.count)
         return sections
+    }
+
+    /// When the preferred window misses, consider earlier breaks, long
+    /// silences and speech after a quiet opening. Measure the drop against
+    /// sound outside each interval, independent of the initial peak.
+    private static func nextPause(_ power: [Float], start: Int, last: Int) -> Int? {
+        let quiet: Float = 0.006 * 0.006
+        var best: Int?
+        var i = start
+        while i < power.count {
+            guard power[i] < quiet else { i += 1; continue }
+            let begin = i
+            while i < power.count && power[i] < quiet { i += 1 }
+            guard begin > start, i < power.count, i - begin >= 6 else { continue }
+            let left = power[max(start, begin - 50)..<begin].max()!
+            let right = power[i..<min(i + 50, power.count)].max()!
+            let mid = min(last, max(start + 50, (begin + i) / 2))
+            guard mid >= begin + 3, mid <= i - 3,
+                  power[(mid - 3)..<(mid + 3)].max()! < min(left, right) / 4 else { continue }
+            if mid > start + 750 { return best ?? mid }
+            best = mid
+        }
+        return best
     }
 
     public func transcribe(_ audio: [Float], decode: ([Float]) async throws -> String) async throws -> String {
