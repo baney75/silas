@@ -71,6 +71,16 @@ static void checkGrip(NSView *row) {
     }
 }
 
+// Simulate visibility at the panel boundary without displaying a system window.
+@interface PanelProbe : NSObject
+@property BOOL visible;
+@end
+@implementation PanelProbe
+- (BOOL)isVisible { return self.visible; }
+- (void)orderFrontRegardless { self.visible = YES; }
+- (void)orderOut:(id)sender { (void)sender; self.visible = NO; }
+@end
+
 static void checkAlreadyGranted(void) {
     NSURL *url = [NSURL fileURLWithPath:@"/Synthetic Apps/Silas.app" isDirectory:YES];
     NSView *view = startGuide(url, (NSOperatingSystemVersion){27, 2, 0}, YES, 10);
@@ -79,14 +89,29 @@ static void checkAlreadyGranted(void) {
     SilasGuideWindowAnalysis missing = {0};
     tickGuide(YES, 12, missing);
     assert(gDone && !gDoneSince);
-    gDoneSince = 13;
-    tickGuide(YES, 14, missing);
+    PanelProbe *panel = [PanelProbe new];
+    gPanel = (NSPanel *)panel;
+    gUserMoved = YES;
+    SilasGuideWindowAnalysis settings = {.has_settings_frame = true, .has_blocking_sheet_or_prompt = true};
+    tickGuide(YES, 12.5, settings);
+    assert(!gDoneSince && !panel.visible);
+    settings.has_blocking_sheet_or_prompt = false;
+    tickGuide(YES, 13, settings);
+    assert(panel.visible && gDoneSince == 13);
+    tickGuide(YES, 14, settings);
     assert(gDone);
-    tickGuide(YES, 14.2, missing);
+    tickGuide(YES, 14.2, settings);
     assert(!gDone);
     view = startGuide(url, (NSOperatingSystemVersion){27, 3, 0}, YES, 15);
     assert(view && gDone && !gDragRow && gFallbackLabel.hidden);
     tickGuide(NO, 15.1, missing);
+    assert(!gDone && !panel.visible);
+    view = startGuide(url, (NSOperatingSystemVersion){27, 2, 0}, YES, 20);
+    settings.has_blocking_sheet_or_prompt = true;
+    gTimer = [NSTimer timerWithTimeInterval:0.25 repeats:YES block:^(NSTimer *t) { (void)t; }];
+    for (int i = 1; i <= 44 && gTimer; ++i) tickGuide(YES, 20 + i * 0.25, settings);
+    assert(!gTimer && !panel.visible);
+    gPanel = nil;
     assert(!gDone);
 }
 

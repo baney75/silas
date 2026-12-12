@@ -48,6 +48,7 @@ static BOOL gSawSettings;
 static CFTimeInterval gStartedAt;
 static CFTimeInterval gMissingSince;
 static CFTimeInterval gDoneSince;
+static CFTimeInterval gGrantedAt;
 static NSUInteger gSettingsRequest;
 static NSTextField *gTitleLabel;
 static NSView *gDragRow;
@@ -563,6 +564,7 @@ static void showGranted(void) {
 static NSView *startGuide(NSURL *url, NSOperatingSystemVersion version, BOOL granted, CFTimeInterval now) {
     NSView *content = guideContent(url, version);
     gDone = granted;
+    gGrantedAt = now;
     gSawSettings = NO;
     gUserMoved = NO;
     gStartedAt = now;
@@ -579,10 +581,11 @@ static void tickGuide(BOOL granted, CFTimeInterval now, SilasGuideWindowAnalysis
     }
     if (granted && !gDone) {
         gDone = YES;
+        gGrantedAt = now;
         showGranted();
         [NSApp activateIgnoringOtherApps:YES];
     }
-    if (gDoneSince && now - gDoneSince >= 1.1) {
+    if (gDone && (gDoneSince ? now - gDoneSince >= 1.1 : now - gGrantedAt >= 10.0)) {
         closeGuideOnMain();
         return;
     }
