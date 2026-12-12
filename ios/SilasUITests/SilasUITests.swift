@@ -62,7 +62,7 @@ final class SilasUITests: XCTestCase {
         XCTAssertTrue(mic.waitForExistence(timeout: 5))
         XCTAssertEqual(mic.label, "Record")
         let frame = mic.frame
-        XCTAssertGreaterThanOrEqual(frame.height, 44)
+        XCTAssertGreaterThanOrEqual(frame.height, 56)
         keep("allowed")
         mic.tap()
         let cancel = app.buttons["Cancel"]
@@ -70,7 +70,7 @@ final class SilasUITests: XCTestCase {
         XCTAssertEqual(mic.label, "Stop and write")
         XCTAssertEqual(mic.frame, frame)
         XCTAssertFalse(mic.frame.intersects(cancel.frame))
-        XCTAssertGreaterThanOrEqual(cancel.frame.height, 44)
+        XCTAssertGreaterThanOrEqual(cancel.frame.height, 56)
         keep("listening")
         cancel.tap()
         XCTAssertFalse(element(app, "silas.selftest").exists)
@@ -86,8 +86,11 @@ final class SilasUITests: XCTestCase {
         let key = app.buttons["silas.hold"]
         XCTAssertTrue(key.waitForExistence(timeout: 5))
         let from = key.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
-        let target = key.coordinate(withNormalizedOffset: CGVector(dx: 1, dy: 0.5))
-            .withOffset(CGVector(dx: 34, dy: 0))
+        // Cancel replaces Type without moving the recording key, including in RTL.
+        let neighbor = app.buttons["silas.type"]
+        XCTAssertTrue(neighbor.waitForExistence(timeout: 5))
+        XCTAssertGreaterThanOrEqual(neighbor.frame.height, 56)
+        let target = from.withOffset(CGVector(dx: neighbor.frame.midX - key.frame.midX, dy: 0))
         let finished = element(app, "silas.selftest")
         from.press(forDuration: 0.65, thenDragTo: target)
         XCTAssertTrue(app.textViews["silas.transcript"].waitForExistence(timeout: 5))
@@ -122,6 +125,18 @@ final class SilasUITests: XCTestCase {
         let app = screen("denied", large: true)
         XCTAssertTrue(app.buttons["silas.settings.mic"].isHittable)
         keep("large")
+        let ready = screen("ready", large: true)
+        let key = ready.buttons["silas.hold"]
+        XCTAssertTrue(key.isHittable)
+        XCTAssertGreaterThanOrEqual(key.frame.height, 56)
+        keep("large-ready")
+        key.tap()
+        let cancel = ready.buttons["Cancel"]
+        XCTAssertTrue(cancel.waitForExistence(timeout: 5))
+        XCTAssertTrue(cancel.isHittable)
+        XCTAssertFalse(key.frame.intersects(cancel.frame))
+        keep("large-listening")
+        cancel.tap()
     }
 
     func testShortEditor() {
@@ -138,7 +153,22 @@ final class SilasUITests: XCTestCase {
         checkPunctuation(app, prefix: "")
     }
 
-    private func checkPunctuation(_ app: XCUIApplication, prefix: String) {
+    func testEditWithRecordAvailable() {
+        let app = screen("ready")
+        checkPunctuation(
+            app, prefix: "page-",
+            sample: "Can you meet me at the library tomorrow question mark New paragraph I found the original map of the river period The old trail follows the east bank period",
+            formatted: "Can you meet me at the library tomorrow?\n\nI found the original map of the river. The old trail follows the east bank."
+        )
+        XCTAssertTrue(app.buttons["silas.hold"].isHittable)
+        XCTAssertTrue(app.buttons["silas.type"].isHittable)
+    }
+
+    private func checkPunctuation(
+        _ app: XCUIApplication, prefix: String,
+        sample: String = "Are we still on question mark New paragraph Meet at noon period",
+        formatted: String = "Are we still on?\n\nMeet at noon."
+    ) {
         let field = app.textViews["silas.transcript"]
         XCTAssertTrue(field.waitForExistence(timeout: 30))
         field.tap()
@@ -149,7 +179,6 @@ final class SilasUITests: XCTestCase {
         XCTAssertGreaterThan(field.frame.height, 100)
         XCTAssertLessThanOrEqual(field.frame.maxY, keyboard.frame.minY + 1)
         XCTAssertTrue(done.isHittable)
-        let sample = "Are we still on question mark New paragraph Meet at noon period"
         // Allow a repeat run on the fixture. Never edit another dictation.
         let prior = field.value as? String ?? ""
         guard prior.isEmpty || prior == sample else {
@@ -162,7 +191,6 @@ final class SilasUITests: XCTestCase {
         let format = app.buttons["silas.format"]
         XCTAssertTrue(format.waitForExistence(timeout: 5))
         format.tap()
-        let formatted = "Are we still on?\n\nMeet at noon."
         let result = element(app, "silas.formatted")
         XCTAssertTrue(result.waitForExistence(timeout: 5))
         XCTAssertEqual(result.label, formatted)

@@ -4,15 +4,49 @@ import SwiftUI
 struct ContentView: View {
     @Bindable var model: DictationModel
     @Environment(\.horizontalSizeClass) private var sizeClass
+    @FocusState private var editing: Bool
 
     var body: some View {
-        Group {
-            if sizeClass == .regular {
-                WideLayout(model: model)
-            } else {
-                PhoneLayout(model: model)
+        GeometryReader { area in
+            let compact = area.size.height < 430
+            let sidebar = sizeClass == .regular && area.size.width >= 900 && !model.history.isEmpty
+            let setup = model.emptySetup && !editing
+            HStack(spacing: 0) {
+                VStack(spacing: compact ? 4 : 12) {
+                    if editing {
+                        Button("Done") { editing = false }
+                            .frame(minWidth: 44, minHeight: 44)
+                            .frame(maxWidth: .infinity, alignment: .trailing)
+                            .accessibilityIdentifier("silas.done")
+                    } else {
+                        Header(model: model, showHistory: !sidebar)
+                    }
+                    Rectangle().fill(Theme.lineStrong).frame(height: 0.5)
+                    if setup {
+                        ScrollView {
+                            StatusLine(model: model).frame(maxWidth: .infinity)
+                        }
+                        .defaultScrollAnchor(.center)
+                        .scrollBounceBehavior(.basedOnSize)
+                    }
+                    TranscriptCard(model: model, compact: compact, editing: $editing)
+                        .frame(maxHeight: setup ? (compact ? 60 : 100) : .infinity)
+                }
+                .padding(.horizontal, sizeClass == .regular ? 32 : 16)
+                .padding(.vertical, compact ? 8 : 12)
+                .frame(maxWidth: 800)
+                .frame(maxWidth: .infinity)
+                if sidebar {
+                    HistoryList(model: model, inSheet: false)
+                        .frame(width: min(400, area.size.width * 0.32))
+                        .background(Theme.side.ignoresSafeArea())
+                }
             }
         }
+        .background(Theme.bg.ignoresSafeArea())
+        #if DEBUG
+        .frame(height: model.shortWindow ? 320 : nil)
+        #endif
         .foregroundStyle(Theme.text)
         .sheet(item: $model.sheet) { sheet in
             NavigationStack {
@@ -25,88 +59,6 @@ struct ContentView: View {
             .preferredColorScheme(.dark)
             .tint(Theme.gold)
             .presentationBackground(Theme.bg)
-        }
-    }
-}
-
-// MARK: - Layouts
-
-/// iPhone, and an iPad in a narrow window: transcript on top, the button at thumb height.
-struct PhoneLayout: View {
-    @FocusState private var editing: Bool
-    @Bindable var model: DictationModel
-
-    var body: some View {
-        GeometryReader { area in
-            let small = area.size.height < 710
-            VStack(spacing: small ? 10 : 16) {
-                let setup = model.emptySetup && !editing
-                Header(model: model, showHistory: true)
-                if setup { StatusLine(model: model).frame(maxHeight: .infinity) }
-                TranscriptCard(model: model, compact: area.size.height < 430, editing: $editing)
-                    .frame(maxHeight: setup ? 126 : .infinity)
-                if !setup && (!editing || model.status == .listening) {
-                    StatusLine(model: model)
-                    if model.canRecord {
-                        RecorderBar(model: model) { editing = true }.frame(maxWidth: 420)
-                    }
-                }
-            }
-            .padding(.horizontal, 16)
-            .padding(.top, 8)
-            .padding(.bottom, 12)
-        }
-        .background(Theme.bg.ignoresSafeArea())
-        #if DEBUG
-        .frame(height: model.shortWindow ? 320 : nil)
-        #endif
-    }
-}
-
-/// iPad: dictation on the left, history on the right (or below, in portrait).
-struct WideLayout: View {
-    @FocusState private var editing: Bool
-    @Bindable var model: DictationModel
-
-    var body: some View {
-        GeometryReader { geo in
-            let wide = geo.size.width > geo.size.height
-            ZStack {
-                Theme.bg.ignoresSafeArea()
-                // One layout container for both orientations keeps every child's identity, so a
-                // hold in progress survives a rotation or a Stage Manager resize.
-                let layout = wide
-                    ? AnyLayout(HStackLayout(spacing: 0))
-                    : AnyLayout(VStackLayout(spacing: 0))
-                layout {
-                    VStack(spacing: 24) {
-                        Header(model: model, showHistory: false)
-                        if !editing || model.status == .listening {
-                            VStack(spacing: 18) {
-                                if model.canRecord {
-                                    RecorderBar(model: model) { editing = true }.frame(maxWidth: 420)
-                                }
-                                StatusLine(model: model)
-                            }
-                            .frame(maxWidth: .infinity, maxHeight: model.emptySetup ? .infinity : nil)
-                        }
-                        TranscriptCard(model: model, editing: $editing)
-                            .frame(maxHeight: model.emptySetup && !editing ? 126 : .infinity)
-                    }
-                    .padding(.horizontal, wide ? 40 : 24)
-                    .padding(.top, 24)
-                    .padding(.bottom, 28)
-                    Rectangle().fill(Theme.hairline.opacity(0.5))
-                        .frame(width: wide ? 1 : nil, height: wide ? nil : 1)
-                        .ignoresSafeArea(edges: wide ? .vertical : [])
-                    HistoryList(model: model, inSheet: false)
-                        .frame(
-                            width: wide ? min(400, geo.size.width * 0.32) : nil,
-                            height: wide ? nil : geo.size.height * 0.3
-                        )
-                        .background(Theme.side.ignoresSafeArea())
-                }
-            }
         }
     }
 }
@@ -144,6 +96,7 @@ struct Header: View {
                 .contentShape(Rectangle())
         }
         .accessibilityLabel(label)
+        .help(label)
         .accessibilityIdentifier("silas.\(label.lowercased())")
     }
 }
@@ -375,9 +328,6 @@ struct StatusLine: View {
                 Text("Keyboard session").font(.subheadline).foregroundStyle(Theme.text2)
             }
 
-            if model.status == .listening && !model.handsFree {
-                Label("Slide to Cancel", systemImage: "arrow.forward").font(.subheadline).foregroundStyle(Theme.text2)
-            }
             switch model.status {
             case .loading, .writing:
                 ProgressView().controlSize(.large).tint(Theme.goldHi)
@@ -456,36 +406,10 @@ struct TranscriptCard: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: compact ? 4 : 12) {
-            if compact && canExport {
-                // One toolbar leaves room for a complete paragraph in a short window.
-                HStack(spacing: 8) {
-                    formatAction
-                    Spacer(minLength: 0)
-                    copyButton
-                    shareButton
-                    obsidianButton
-                }
-                .labelStyle(.iconOnly)
-                .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
-            } else {
-                HStack {
-                    Text(model.status == .listening ? "LIVE" : "TRANSCRIPT")
-                        .foregroundStyle(model.status == .listening ? Theme.goldHi : Theme.text3)
-                        .sectionLabel()
-                    Spacer()
-                    if editing {
-                        Button("Done") { editing = false }
-                            .frame(minHeight: 44)
-                            .accessibilityIdentifier("silas.done")
-                    } else if canExport {
-                        formatAction.dynamicTypeSize(...DynamicTypeSize.xxxLarge)
-                    }
-                }
-            }
             ZStack(alignment: .topLeading) {
                 if live {
                     ScrollView {
-                        Text(model.preview.isEmpty ? "Your words will appear here." : model.preview)
+                        Text(model.preview.isEmpty ? (model.status == .writing ? "Writing…" : "Listening…") : model.preview)
                             .font(.title3)
                             .lineSpacing(5)
                             .foregroundStyle(model.preview.isEmpty ? Theme.text3 : Theme.text2)
@@ -494,32 +418,20 @@ struct TranscriptCard: View {
                             .padding(.leading, 5)
                             .accessibilityIdentifier("silas.preview")
                     }
-                    .defaultScrollAnchor(.bottom)
+                    .defaultScrollAnchor(model.preview.isEmpty ? .top : .bottom)
                 } else {
-                    if model.emptySetup && !editing {
-                        Label("Type instead", systemImage: "square.and.pencil")
+                    if model.text.isEmpty && !editing {
+                        Text(model.emptySetup ? "Type instead" : "Speak or type…")
+                            .lineLimit(1).minimumScaleFactor(0.7)
                             .font(.title3)
-                            .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
-                            .foregroundStyle(Theme.text2)
-                            .allowsHitTesting(false)
-                    } else if model.text.isEmpty && !editing {
-                        ViewThatFits(in: .vertical) {
-                            VStack(spacing: 12) {
-                                Image(systemName: "square.and.pencil")
-                                    .font(.largeTitle)
-                                    .foregroundStyle(Theme.gold)
-                                    .accessibilityHidden(true)
-                                Text("Tap to type")
-                                    .font(.system(.title2, design: .serif, weight: .semibold))
-                                Text("Edit a word to teach Silas your spelling.")
-                                    .font(.body)
-                                    .foregroundStyle(Theme.text2)
+                            .foregroundStyle(Theme.text3)
+                            .padding(.leading, 5)
+                            .overlay(alignment: .leading) {
+                                Capsule().fill(Theme.gold).frame(width: 2)
                             }
-                            Text("Tap to type").font(.headline)
-                        }
-                        .multilineTextAlignment(.center)
-                        .frame(maxWidth: .infinity, maxHeight: .infinity)
-                        .allowsHitTesting(false)
+                            .padding(.top, 8)
+                            .allowsHitTesting(false)
+                            .accessibilityHidden(true)
                     }
                     TextEditor(text: $model.text)
                         .font(.title3)
@@ -531,19 +443,34 @@ struct TranscriptCard: View {
             }
             .frame(maxHeight: .infinity)
 
-            if canExport && !compact {
-                Divider()
-                HStack(spacing: 12) {
-                    copyButton
+            if canExport {
+                HStack(spacing: 8) {
+                    formatAction.labelStyle(.titleAndIcon).lineLimit(1).minimumScaleFactor(0.75)
                     Spacer(minLength: 0)
+                    copyButton
                     shareButton
                     obsidianButton
                 }
+                .labelStyle(.iconOnly)
+                .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
+                .frame(maxWidth: 420)
+                .frame(maxWidth: .infinity)
+            }
+            if !model.emptySetup && (!editing || live) {
+                StatusLine(model: model).frame(maxWidth: .infinity)
+                if model.status == .listening && !model.handsFree {
+                    Label("Slide to Cancel", systemImage: "arrow.forward")
+                        .font(.subheadline).foregroundStyle(Theme.text2)
+                        .dynamicTypeSize(...DynamicTypeSize.xxLarge)
+                        .frame(maxWidth: .infinity)
+                }
+                if model.canRecord {
+                    RecorderBar(model: model) { editing = true }
+                        .frame(maxWidth: 420)
+                        .frame(maxWidth: .infinity)
+                }
             }
         }
-        .padding(.horizontal, 16)
-        .padding(.vertical, compact ? 4 : 16)
-        .card()
         .onChange(of: editing) { _, now in
             if !now { model.commitEdit() }
         }
@@ -614,7 +541,8 @@ struct TranscriptCard: View {
         } label: {
             Label("Copy", systemImage: "doc.on.doc")
         }
-        .buttonStyle(PrimaryButton())
+        .font(.system(size: 21, weight: .medium))
+        .frame(width: 44, height: 44)
     }
 
     private var shareButton: some View {
@@ -636,6 +564,7 @@ struct TranscriptCard: View {
             }
         } label: {
             Label("Save to Obsidian", systemImage: "square.and.arrow.down")
+                .help("Save to Obsidian")
         }
         .labelStyle(.iconOnly)
         .font(.system(size: 21, weight: .medium))
