@@ -76,7 +76,9 @@ export function mountOnboarding(root: HTMLElement, onDone: () => void, opts: { s
       const fresh = store.models.find((x) => x.id === m.id);
       if (fresh?.installed && ((retry && m.installed) || !store.models.some((x) => x.active))) {
         autoSelected = true;
-        await selectModel(m.id, true);
+        // Retry an explicit choice only if it is still the selected, installed model.
+        const chosen = retry && fresh.active && store.settings.modelSource === "user" && store.settings.model === fresh.id;
+        await selectModel(fresh.id, !chosen);
       }
     } catch (error) {
       toast(`Couldn't check the voice model. ${errorText(error)}`, "error");

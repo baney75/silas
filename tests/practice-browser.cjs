@@ -8,7 +8,7 @@ const { outputFiles } = buildSync({
   stdin: { resolveDir: process.cwd(), contents: `
     import { api } from "./src/api";
     import { store, notify } from "./src/store";
-    const sim = window.sim = { store, notify, downloads: 0, loads: 0, saves: [] };
+    const sim = window.sim = { store, notify, api, downloads: 0, loads: 0, saves: [] };
     sim.forbidden = [];
     for (const key of ["typeAgain", "openPermission", "resetAccessibility", "toggleRecording"]) {
       api[key] = async () => { sim.forbidden.push(key); };
@@ -29,7 +29,12 @@ const { outputFiles } = buildSync({
         api.listModels = async () => (await list()).map(m => m.id === id ? { ...m, installed: true } : m);
       };
       api.selectModel = async (id, auto) => {
-        if (++sim.loads === 1) throw Error("Failed to load");
+        if (++sim.loads === 1) {
+          sim.progress({ id, stage: "loading", downloaded: 0, total: 0 });
+          throw Error("Failed to load");
+        }
+        sim.selection = { id, auto };
+        if (auto && store.settings.modelSource === "user") return;
         return select(id, auto);
       };
     }
@@ -67,7 +72,19 @@ async function check(page) {
     return box.top >= 0 && box.bottom <= innerHeight;
   }));
   await button("Retry download").evaluate(b => { b.click(); b.click(); });
+  await page.waitForFunction(() => sim.loads === 1 && !sim.store.progress[sim.model], null, { timeout: 5000 });
+  await page.evaluate(() => {
+    // An installed, explicitly chosen model can differ from the recommendation.
+    const selected = sim.store.models.find(m => !m.recommended);
+    sim.chosen = selected.id;
+    Object.assign(sim.store.settings, { model: selected.id, modelSource: "user" });
+    const list = sim.api.listModels;
+    sim.api.listModels = async () => (await list()).map(m =>
+      m.id === sim.chosen ? { ...m, installed: true, active: true } : { ...m, active: false });
+  });
   await button("Retry loading").click();
+  await page.waitForFunction(() => sim.loads === 2);
+  assert.ok(await page.evaluate(() => sim.selection.id === sim.chosen && !sim.selection.auto));
   await button("Start using Silas").waitFor();
   assert.deepEqual(await page.evaluate(() => [sim.downloads, sim.loads]), [2, 2]);
   assert.equal(await practice.inputValue(), "Keep my words.");

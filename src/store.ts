@@ -189,15 +189,25 @@ export async function downloadModel(id: string) {
 }
 
 export async function selectModel(id: string, auto = false) {
+  let failedLoad: ModelProgress | undefined;
   try {
     await api.selectModel(id, auto);
     // The core decides: an automatic choice is ignored when the user already chose.
     store.settings = await api.getSettings();
     notify("settings");
   } catch (e) {
+    if (store.progress[id]?.stage === "loading") failedLoad = store.progress[id];
     toast(`Couldn't load that model. ${errorText(e)}`, "error", 6000);
   }
-  await Promise.all([refreshModels(), refreshState()]);
+  try {
+    await Promise.all([refreshModels(), refreshState()]);
+  } finally {
+    // A rejected load may never emit a terminal event. Leave newer attempts alone.
+    if (failedLoad && store.progress[id] === failedLoad) {
+      delete store.progress[id];
+      notify("progress");
+    }
+  }
 }
 
 /** Measure the active model, or every installed one. Progress arrives as events. */
