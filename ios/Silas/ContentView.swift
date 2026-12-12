@@ -85,7 +85,9 @@ struct Header: View {
             if showHistory {
                 iconButton("clock.arrow.circlepath", "History") { model.sheet = .history }
             }
-            iconButton("character.book.closed", "Dictionary") { model.sheet = .dictionary }
+            if !model.canRecord {
+                iconButton("character.book.closed", "Dictionary") { model.sheet = .dictionary }
+            }
             iconButton("gearshape", "Settings") { model.sheet = .settings }
         }
     }
@@ -151,7 +153,6 @@ private struct VoiceMark: View {
     let listening: Bool
     let level: Float
     let reduceMotion: Bool
-    var compact = false
 
     private var meter: CGFloat {
         listening && !reduceMotion ? CGFloat(min(1, max(0, level))) : 0
@@ -163,7 +164,7 @@ private struct VoiceMark: View {
             if listening {
                 RoundedRectangle(cornerRadius: 4).frame(width: 19, height: 19)
             } else {
-                VoiceNib().frame(width: 19, height: 38)
+                VoiceNib().frame(width: 17, height: 34)
             }
             wave()
         }
@@ -173,7 +174,7 @@ private struct VoiceMark: View {
     }
 
     private func wave() -> some View {
-        let peaks: [CGFloat] = compact ? [7, 17, 11, 4] : [6, 14, 9, 21, 11, 4]
+        let peaks: [CGFloat] = [5, 12, 7, 19, 10, 4]
         return HStack(spacing: 2) {
             ForEach(peaks.indices, id: \.self) { i in
                 Capsule()
@@ -187,9 +188,9 @@ private struct VoiceMark: View {
 private struct CancelTarget {
     let row: CGSize
     var rightToLeft = false
-    let gap: CGFloat = 12
-    var width: CGFloat { min(144, max(104, row.width * 0.34)) }
-    var key: CGFloat { max(0, row.width - gap - width) }
+    let gap: CGFloat = 10
+    var width: CGFloat { min(84, max(62, row.width * 0.21)) }
+    var key: CGFloat { max(0, row.width - 2 * (gap + width)) }
 
     func contains(_ point: CGPoint) -> Bool {
         var start = key + gap
@@ -212,18 +213,29 @@ private struct RecorderBar: View {
             let target = CancelTarget(row: area.size, rightToLeft: direction == .rightToLeft)
             let cancel = held && touch.map(target.contains) == true
             HStack(spacing: target.gap) {
-                HStack(spacing: target.key < 200 ? 6 : 12) {
-                    VoiceMark(listening: listening, level: listening && !reduceMotion ? model.level : 0,
-                              reduceMotion: reduceMotion, compact: target.key < 200)
-                    VStack(alignment: .leading, spacing: 1) {
-                        Text(held ? "Release" : listening ? "Stop" : "Record")
-                            .font(.title3.weight(.semibold))
-                        Text(listening ? "to write" : "Tap or hold")
-                            .font(.caption.weight(.medium))
-                            .foregroundStyle(listening ? Theme.primaryFg : Theme.text2)
+                if listening {
+                    VStack(spacing: 5) {
+                        Circle().fill(Theme.red).frame(width: 8, height: 8)
+                        if let start = model.recordingStarted {
+                            Text(start, style: .timer).monospacedDigit().multilineTextAlignment(.center)
+                        }
                     }
+                    .frame(width: target.width, height: area.size.height)
+                } else {
+                    Button { model.sheet = .dictionary } label: {
+                        shortcut("Words", symbol: "character.book.closed", width: target.width)
+                    }
+                    .accessibilityLabel("Dictionary")
+                    .accessibilityIdentifier("silas.dictionary")
                 }
-                    .padding(.horizontal, 13)
+                VStack(spacing: 2) {
+                    VoiceMark(listening: listening, level: listening && !reduceMotion ? model.level : 0,
+                              reduceMotion: reduceMotion)
+                        .frame(height: 34)
+                    Text(held ? "Release to write" : listening ? "Stop" : "Record")
+                        .font(held ? .subheadline.bold() : .headline)
+                        .padding(.horizontal, 12)
+                }
                     .frame(width: target.key, height: area.size.height)
                     .foregroundStyle(listening ? Theme.primaryFg : Theme.goldInk)
                     .background(Capsule().fill(listening ? Theme.goldInk : Theme.surface2))
@@ -246,29 +258,38 @@ private struct RecorderBar: View {
                     .accessibilityAction { model.toggle() }
                 if listening {
                     Button { model.cancel() } label: {
-                        Text("Cancel")
-                            .frame(width: target.width, height: area.size.height)
+                        shortcut("Cancel", symbol: "xmark.circle.fill", width: target.width)
                             .foregroundStyle(cancel ? Theme.primaryFg : Theme.red)
-                            .background(Capsule().fill(cancel ? Theme.red : Theme.surface2))
+                            .overlay { if held && !cancel { RoundedRectangle(cornerRadius: 19).stroke(Theme.red.opacity(0.55)).padding(.vertical, 5) } }
+                            .background { if cancel { RoundedRectangle(cornerRadius: 19).fill(Theme.red) } }
                     }
                     .keyboardShortcut(.escape, modifiers: [])
                 } else {
                     Button(action: edit) {
-                        Label(model.text.isEmpty ? "Type" : "Edit", systemImage: "keyboard")
-                            .frame(width: target.width, height: area.size.height)
-                            .background(Capsule().fill(Theme.surface2))
+                        shortcut(model.text.isEmpty ? "Type" : "Edit", symbol: "keyboard", width: target.width)
                     }
                     .accessibilityIdentifier("silas.type")
                 }
             }
             .buttonStyle(.plain)
-            .font(.headline)
+            .font(.subheadline.weight(.medium))
+            .foregroundStyle(Theme.text2)
             .dynamicTypeSize(...DynamicTypeSize.xxLarge)
             .lineLimit(1).minimumScaleFactor(0.78)
         }
-        .frame(height: 68)
+        .frame(height: 76)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("silas.status")
+    }
+
+    private func shortcut(_ title: String, symbol: String, width: CGFloat) -> some View {
+        VStack(spacing: 5) {
+            Image(systemName: symbol).font(.system(size: 22, weight: .medium)).frame(height: 25).accessibilityHidden(true)
+            Text(title).font(.footnote.weight(.medium))
+        }
+        .frame(width: width, height: 76)
+        .background(RoundedRectangle(cornerRadius: 19).fill(Theme.surface2.opacity(touch != nil && model.status == .listening ? 0 : 0.68)).padding(.vertical, 5))
+        .contentShape(Rectangle())
     }
 }
 
@@ -436,7 +457,7 @@ struct TranscriptCard: View {
                         Text(model.preview.isEmpty ? (model.status == .writing ? "Writing…" : "Listening…") : model.preview)
                             .font(.title3)
                             .lineSpacing(5)
-                            .foregroundStyle(model.preview.isEmpty ? Theme.text3 : Theme.text2)
+                            .foregroundStyle(model.preview.isEmpty ? Theme.text : Theme.text2)
                             .frame(maxWidth: .infinity, alignment: .leading)
                             .padding(.top, 8)
                             .padding(.leading, 5)
