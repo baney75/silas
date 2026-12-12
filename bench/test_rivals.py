@@ -163,6 +163,19 @@ class EndToEnd(unittest.TestCase):
             code = rivals.main(["opencode", *args])
         return code, out.getvalue()
 
+    def test_timed_rows_without_resource_counters_still_score_accuracy(self):
+        rows = score.read_rows(ROWS / "silas-real-time.jsonl.gz")
+        for row in rows:
+            row.update(peak_rss_mb=None, cpu_seconds=None)
+        measured = rivals.measure(rows, MANIFEST)
+        self.assertIn("wait_after_key_up_p95_ms", measured)
+        self.assertNotIn("peak_rss_mb", measured)
+        self.assertNotIn("cpu_s_per_audio_min", measured)
+        self.assertEqual(quiet(rivals.check, RESULTS, measured, {"accuracy"}, CPU), [])
+        fails = quiet(rivals.check, RESULTS, measured, {"latency"}, CPU)
+        for metric in ("peak_rss_mb", "cpu_s_per_audio_min"):
+            self.assertTrue(any(f"{metric}: not measured" in failure for failure in fails))
+
     def test_the_committed_rows_reproduce_the_results_file(self):
         code, out = self.run_check("--silas", str(ROWS / "silas-fast.jsonl.gz"), "--silas", str(ROWS / "silas-real-time.jsonl.gz"),
                                    "--typing", str(ROWS / "silas-typing.jsonl.gz"), "--cpu", CPU)
