@@ -20,6 +20,14 @@ final class SpokenFormattingTests: XCTestCase {
         }
     }
 
+    func testPunctuationAloneDoesNotReplaceTheSentence() {
+        for suffix in ["period", "comma period", "question mark", "exclamation mark.", "new line", "period\nTomorrow"] {
+            let source = "Bring two mugs. Scratch that. " + suffix
+            let result = SpokenFormatting(id: UUID(), text: source)?.result ?? source
+            XCTAssertTrue(result.hasPrefix("Bring two mugs. Scratch that"), result)
+        }
+    }
+
     func testLeaveAmbiguousRestartsAlone() {
         for source in [
             "Scratch that.", "Scratch that. Call them tomorrow.", "Call them today. Scratch that.",
@@ -29,6 +37,9 @@ final class SpokenFormattingTests: XCTestCase {
             "Call them today. Scratch that. Call tomorrow. Scratch that. Call on Friday.",
             "We met Dr. Miller on Tuesday. Scratch that. On Wednesday.",
             "Write to J. Smith next week. Scratch that. Tomorrow.",
+            "She said “Keep this. Bring two mugs. Scratch that. Bring three mugs.”",
+            "She said 'Keep this. Bring two mugs. Scratch that. Bring three mugs.'",
+            "Visit Example.COM today. Scratch that. Visit another site.",
             "Meet at 8 p.m. Scratch that. Meet at nine.", "Pick one. Scratch that. ...",
         ] {
             XCTAssertNil(SpokenFormatting(id: UUID(), text: source), source)

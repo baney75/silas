@@ -35,6 +35,8 @@ public struct SpokenFormatting: Identifiable {
             left.last == " ", right.first == " "
         else { return nil }
 
+        // A quoted cue can span multiple sentences. Keep quoted passages literal.
+        guard !text.contains(where: { "\"'“”‘’«»".contains($0) }) else { return nil }
         let before = left.dropLast()
         guard let end = before.last, ".!?".contains(end) else { return nil }
         let previous = before.dropLast()
@@ -49,9 +51,17 @@ public struct SpokenFormatting: Identifiable {
             }
         }
         let line = boundary.map { previous[previous.index(after: $0)...] } ?? previous
+        if let boundary, !previous[boundary].isNewline, line.first?.isWhitespace != true { return nil }
         let sentence = line.drop(while: { $0 == " " || $0 == "\t" })
         let replacement = right.drop(while: { $0 == " " || $0 == "\t" })
-        guard sentence.first?.isUppercase == true, sentence.contains(" "),
+        // Include the period just before the space so the normal command
+        // matcher also recognizes punctuation at the start of the replacement.
+        let nextLine = right.prefix(while: { !$0.isNewline })
+        let sample = "." + nextLine
+        let words = command.stringByReplacingMatches(
+            in: sample, range: NSRange(sample.startIndex..., in: sample), withTemplate: "")
+        guard words.contains(where: \.isLetter),
+            sentence.first?.isUppercase == true, sentence.contains(" "),
             replacement.first?.isLetter == true,
             !replacement.lowercased().hasPrefix("new line"),
             !replacement.lowercased().hasPrefix("new paragraph"),
