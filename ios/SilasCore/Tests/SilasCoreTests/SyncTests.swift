@@ -532,16 +532,37 @@ final class HandoffTests: XCTestCase {
         let field = UUID()
         h.send(.start, document: field)
         let cancelled = try XCTUnwrap(h.request?.dictation)
-        h.send(.cancel)
+        h.send(.cancel, matching: cancelled)
         h.publish("Too late.", dictation: cancelled)
         XCTAssertNil(h.takePending(for: field))
-        h.send(.stop, document: field)
+        h.send(.stop, matching: cancelled, document: field)
         h.publish("Still too late.", dictation: cancelled)
         XCTAssertNil(h.takePending(for: field))
         XCTAssertEqual(h.last?.text, "Still too late.")
         h.send(.start, document: field)
         h.publish("Fresh.", dictation: h.request?.dictation)
         XCTAssertEqual(h.takePending(for: field)?.text, "Fresh.")
+    }
+
+    func testReplacedStartRejectsOldStopAndCancel() throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let h = Handoff(directory: dir)
+        let a = UUID(), b = UUID()
+        h.send(.start, document: a)
+        let old = try XCTUnwrap(h.request?.dictation)
+        h.send(.cancel, matching: old)
+        h.send(.start, document: b)
+        let fresh = try XCTUnwrap(h.request)
+        XCTAssertNotEqual(old, fresh.dictation)
+        h.send(.stop, matching: old, document: a)
+        XCTAssertEqual(h.request, fresh)
+        h.send(.cancel, matching: old)
+        XCTAssertEqual(h.request, fresh)
+        h.publish("Field B.", dictation: fresh.dictation)
+        XCTAssertNil(h.takePending(for: a))
+        XCTAssertEqual(h.takePending(for: b)?.text, "Field B.")
+        XCTAssertNil(h.takePending(for: b))
     }
 
     func testSimultaneousRefreshesClaimOneResult() {
@@ -591,6 +612,7 @@ final class HandoffTests: XCTestCase {
                 }
             }
             XCTAssertEqual(h.takePending(for: b)?.text, "Second.")
+            XCTAssertNil(h.takePending(for: b))
         }
     }
 
@@ -620,7 +642,7 @@ final class HandoffTests: XCTestCase {
         let h = Handoff(directory: dir)
         let atStart = UUID(), afterReturn = UUID()
         h.send(.start, document: atStart, notify: false)
-        h.send(.stop, document: afterReturn)
+        h.send(.stop, matching: h.request?.dictation, document: afterReturn)
         h.publish("Typed after the trip.", dictation: h.request?.dictation)
         XCTAssertNil(h.takePending(for: atStart))
         XCTAssertEqual(h.takePending(for: afterReturn)?.text, "Typed after the trip.")
@@ -634,7 +656,7 @@ final class HandoffTests: XCTestCase {
         let h = Handoff(directory: dir)
         let notes = UUID(), mail = UUID()
         h.send(.start, document: notes)
-        h.send(.stop)
+        h.send(.stop, matching: h.request?.dictation)
         let dictation = h.request?.dictation
         XCTAssertNotNil(dictation)
         XCTAssertEqual(h.request?.document, notes, "a stop keeps the field its dictation started in")
