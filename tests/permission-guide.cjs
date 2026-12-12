@@ -28,8 +28,22 @@ const files = buildSync({
     window.permissions = {microphone:location.search.includes("both") ? "denied" : "granted",accessibility:"denied"};
     if (location.search.includes("undecided")) window.permissions.microphone = "unknown";
     window.settingsWrites = 0;
+    window.saved = [];
+    const interval = window.setInterval.bind(window);
+    window.setInterval = (fn, ms, ...args) => interval((...xs) => {
+      if (ms !== 1000 || !window.pausePoll) fn(...xs);
+    }, ms, ...args);
     const save = api.setSettings;
-    api.setSettings = async s => { window.settingsWrites++; return save(s); };
+    api.setSettings = async s => {
+      window.settingsWrites++;
+      if (window.delaySave && s.onboarded) {
+        window.delaySave = false;
+        await new Promise(resolve => window.finishSave = resolve);
+      }
+      const result = await save(s);
+      window.saved.push(result.onboarded);
+      return result;
+    };
     window.engine = {};
     api.getState = async () => {
       const state = {...await get(), ...window.engine, permissions:{...window.permissions}};
@@ -225,6 +239,7 @@ const bundle = ext => files.find(f => f.path.endsWith(ext)).text;
         await page.evaluate(() => {
           window.permissions = {microphone:"granted",accessibility:"granted"};
           window.update({});
+          window.pausePoll = true;
           // No subsequent frontend notification. Only reading IPC again can catch this.
           window.permissions.accessibility = "denied";
         });
@@ -287,6 +302,17 @@ const bundle = ext => files.find(f => f.path.endsWith(ext)).text;
       assert.match(await page.locator(".onb-card").innerText(), /Hold/);
       assert.equal(await field.inputValue(), "Preserve this sentence");
       await shot("practice", width);
+      await page.evaluate(() => { window.delaySave = true; });
+      await button("Start using Silas").click();
+      await page.waitForFunction(() => !!window.finishSave);
+      await access("granted","denied");
+      await page.evaluate(() => window.finishSave());
+      await page.clock.runFor(200);
+      assert.deepEqual(await page.evaluate(() => window.saved.slice(-2)), [true,false]);
+      assert.equal(await field.inputValue(), "Preserve this sentence");
+      await button("Skip for now").click();
+      await page.locator(".recent-list").waitFor();
+      assert.equal(await page.evaluate(() => window.saved.at(-1)), true);
     }
     console.log("Denied Mac: visible guidance, reopen, explicit reset, Home and grant passed");
   } finally {

@@ -318,10 +318,32 @@ export function mountOnboarding(root: HTMLElement, onDone: () => void, opts: { s
     ];
   }
 
-  async function finish() {
+  async function finish(checkGrant = false) {
     // Repair only runs for an already onboarded user. Complete synchronously
     // on the verified grant, without writing settings again.
-    if (!repair) await updateSettings({ onboarded: true });
+    if (!repair) {
+      const buttons = card.querySelectorAll<HTMLButtonElement>(".onb-nav button");
+      buttons.forEach(button => { button.disabled = true; });
+      try {
+        await updateSettings({ onboarded: true });
+        if (!store.settings.onboarded) return;
+        if (checkGrant && platform === "macos") {
+          try {
+            if (!needsAccess()) await refreshState();
+          } catch (error) {
+            await updateSettings({ onboarded: false });
+            toast(errorText(error), "error");
+            return;
+          }
+          if (needsAccess()) {
+            await updateSettings({ onboarded: false });
+            return;
+          }
+        }
+      } finally {
+        buttons.forEach(button => { button.disabled = false; });
+      }
+    }
     onDone();
   }
 
@@ -363,7 +385,8 @@ export function mountOnboarding(root: HTMLElement, onDone: () => void, opts: { s
     const description = h("p", { class: "onb-body center" });
     const hint = h("p", { class: "onb-note" });
     let previous = "";
-    const finishButton = h("button", { type: "button", onclick: () => void finish() });
+    let ready = false;
+    const finishButton = h("button", { type: "button", onclick: () => void finish(ready) });
     const retry = h("button", {
       class: "btn btn-primary btn-sm", type: "button",
       onclick: () => {
@@ -376,13 +399,13 @@ export function mountOnboarding(root: HTMLElement, onDone: () => void, opts: { s
       const status = practiceStatus(store.state, !!m?.installed, preparing, m && store.progress[m.id]);
       live.className = `live live-${status.retry ? "error" : store.state.status}`;
       const skippedAccess = needsAccess() || (platform === "linux" && store.state.permissions.accessibility !== "granted");
-      const ready = !skippedAccess && store.state.status === "ready" && !!store.state.model;
+      ready = !skippedAccess && store.state.status === "ready" && !!store.state.model;
       const key = JSON.stringify([ready, skippedAccess, status.retry, hotkeyLabel(), store.settings.tapToToggle, store.state.status]);
       if (previous !== key) {
         previous = key;
         if (ready) {
           clear(instruction, "Hold ", keycap(hotkeyLabel(), "lg"), " and say something");
-          description.textContent = "Release the key to put your words in the practice area.";
+          description.textContent = "Click below first. Silas types into the focused field.";
           hint.textContent = store.settings.tapToToggle ? "Tap once for hands-free. Tap again to stop." : "";
         } else {
           const busy = ["recording", "transcribing", "typing"].includes(store.state.status);
