@@ -53,21 +53,13 @@ static NSTextField *gTitleLabel;
 static NSView *gDragRow;
 static NSTextField *gFallbackLabel;
 
-static BOOL accessibilityRenamed(void) {
-    NSOperatingSystemVersion v = {27, 0, 0};
-    return [NSProcessInfo.processInfo isOperatingSystemAtLeastVersion:v];
+static BOOL usesAppPicker(NSOperatingSystemVersion version) {
+    return version.majorVersion > 27 || (version.majorVersion == 27 && version.minorVersion >= 3);
 }
 
-static BOOL accessibilityProtected(void) {
-    NSOperatingSystemVersion v = {27, 3, 0};
-    return [NSProcessInfo.processInfo isOperatingSystemAtLeastVersion:v];
-}
-
-static NSString *accessibilityListName(void) {
-    if (accessibilityProtected()) {
-        return @"System & App Protection Override";
-    }
-    return accessibilityRenamed() ? @"Device Control and Data Access" : @"Accessibility";
+static NSString *accessibilityListName(NSOperatingSystemVersion version) {
+    if (usesAppPicker(version)) return @"System & App Protection Override";
+    return version.majorVersion >= 27 ? @"Device Control and Data Access" : @"Accessibility";
 }
 
 static BOOL isDarkAppearance(NSAppearance *appearance) {
@@ -102,6 +94,10 @@ static NSString *displayAppName(NSURL *bundleURL) {
         _appIcon = [[NSWorkspace sharedWorkspace] iconForFile:bundleURL.path];
         _appIcon.size = NSMakeSize(30, 30);
         _appName = displayAppName(bundleURL);
+        self.accessibilityElement = YES;
+        self.accessibilityRole = NSAccessibilityImageRole;
+        self.accessibilityLabel = [NSString stringWithFormat:@"%@ application", _appName];
+        self.accessibilityHelp = @"Drag into the list in Settings, or use the Add button there.";
     }
     return self;
 }
@@ -158,6 +154,17 @@ static NSString *displayAppName(NSURL *bundleURL) {
     self.mouseDownEvent = event;
 }
 
+- (void)mouseUp:(NSEvent *)event {
+    (void)event;
+    self.mouseDownEvent = nil;
+}
+
+- (NSDraggingItem *)appDragItem {
+    // NSURL advertises public.file-url, including when the path needs escaping.
+    // Never substitute the display name, executable path or general pasteboard.
+    return [[NSDraggingItem alloc] initWithPasteboardWriter:self.bundleURL];
+}
+
 - (void)mouseDragged:(NSEvent *)event {
     if (self.mouseDownEvent == nil) {
         return;
@@ -167,7 +174,7 @@ static NSString *displayAppName(NSURL *bundleURL) {
     if (hypot(dx, dy) < 3.0) {
         return;
     }
-    NSDraggingItem *item = [[NSDraggingItem alloc] initWithPasteboardWriter:self.bundleURL];
+    NSDraggingItem *item = [self appDragItem];
     NSBitmapImageRep *rep = [self bitmapImageRepForCachingDisplayInRect:self.bounds];
     [self cacheDisplayInRect:self.bounds toBitmapImageRep:rep];
     NSImage *snapshot = [[NSImage alloc] initWithSize:self.bounds.size];
@@ -358,8 +365,7 @@ static CGFloat clampCG(CGFloat v, CGFloat lo, CGFloat hi) {
     return MIN(MAX(v, lo), hi);
 }
 
-static NSRect placeBesideSettings(NSRect settings, NSSize panelSize, BOOL protectedMode) {
-    const CGFloat gap = 12.0;
+static NSRect visibleFrameForSettings(NSRect settings) {
     NSScreen *bestScreen = NSScreen.mainScreen ?: NSScreen.screens.firstObject;
     CGFloat bestOverlap = -1.0;
     for (NSScreen *s in NSScreen.screens) {
@@ -370,7 +376,11 @@ static NSRect placeBesideSettings(NSRect settings, NSSize panelSize, BOOL protec
             bestScreen = s;
         }
     }
-    NSRect visible = bestScreen != nil ? bestScreen.visibleFrame : settings;
+    return bestScreen != nil ? bestScreen.visibleFrame : settings;
+}
+
+static NSRect placeBesideSettings(NSRect settings, NSRect visible, NSSize panelSize, BOOL protectedMode) {
+    const CGFloat gap = 12.0;
     if (protectedMode) {
         CGFloat x = clampCG(NSMidX(settings) - panelSize.width / 2.0, visible.origin.x + gap,
                             NSMaxX(visible) - panelSize.width - gap);
@@ -393,7 +403,7 @@ static NSRect placeBesideSettings(NSRect settings, NSSize panelSize, BOOL protec
     if (NSContainsRect(visible, below)) return below;
     NSRect above = NSMakeRect(x, NSMaxY(settings) + gap, panelSize.width, panelSize.height);
     if (NSContainsRect(visible, above)) return above;
-    return NSMakeRect(settings.origin.x + gap,
+    return NSMakeRect(clampCG(settings.origin.x + gap, visible.origin.x + gap, NSMaxX(visible) - panelSize.width - gap),
                       clampCG(settings.origin.y + gap, visible.origin.y + gap, NSMaxY(visible) - panelSize.height - gap),
                       panelSize.width, panelSize.height);
 }
@@ -418,9 +428,12 @@ static void openAccessibilityPaneWithRetry(void) {
     }
 }
 
-static void buildPanelIfNeeded(NSURL *bundleURL) {
+static NSSize guideSize(NSOperatingSystemVersion version) {
+    return NSMakeSize(304.0, usesAppPicker(version) ? 84.0 : 134.0);
+}
+
+static void buildPanelIfNeeded(NSSize size) {
     if (gPanel != nil) return;
-    const NSSize size = NSMakeSize(286.0, 112.0);
     gPanel = [[SilasGuidePanel alloc]
         initWithContentRect:NSMakeRect(0, 0, size.width, size.height)
                   styleMask:(NSWindowStyleMaskNonactivatingPanel | NSWindowStyleMaskBorderless)
@@ -443,7 +456,11 @@ static void buildPanelIfNeeded(NSURL *bundleURL) {
         NSWindowCollectionBehaviorIgnoresCycle;
     gDelegate = [[SilasGuideDelegate alloc] init];
     gPanel.delegate = gDelegate;
+}
 
+static NSView *guideContent(NSURL *bundleURL, NSOperatingSystemVersion version) {
+    const NSSize size = guideSize(version);
+    BOOL picker = usesAppPicker(version);
     NSVisualEffectView *bg = [[NSVisualEffectView alloc] initWithFrame:NSMakeRect(0, 0, size.width, size.height)];
     bg.material = NSVisualEffectMaterialPopover;
     bg.blendingMode = NSVisualEffectBlendingModeBehindWindow;
@@ -454,30 +471,35 @@ static void buildPanelIfNeeded(NSURL *bundleURL) {
     bg.layer.borderWidth = 1.0;
     bg.layer.borderColor = [NSColor.separatorColor CGColor];
 
-    gTitleLabel = [NSTextField wrappingLabelWithString:@"Drag Silas into the list, then switch it on"];
-    gTitleLabel.frame = NSMakeRect(14.0, 62.0, size.width - 48.0, 38.0);
+    gTitleLabel = [NSTextField labelWithString:accessibilityListName(version)];
+    gTitleLabel.frame = NSMakeRect(14.0, size.height - 31.0, size.width - 48.0, 18.0);
     gTitleLabel.font = [NSFont systemFontOfSize:12.0 weight:NSFontWeightSemibold];
     gTitleLabel.textColor = NSColor.labelColor;
     [bg addSubview:gTitleLabel];
 
     NSButton *closeBtn = [NSButton buttonWithTitle:@"×" target:gDelegate action:@selector(dismissGuide:)];
     closeBtn.bordered = NO;
+    closeBtn.accessibilityLabel = @"Close permission guide";
     closeBtn.frame = NSMakeRect(size.width - 30.0, size.height - 30.0, 22.0, 22.0);
     closeBtn.font = [NSFont systemFontOfSize:15.0 weight:NSFontWeightMedium];
     [bg addSubview:closeBtn];
 
-    gDragRow = [[SilasDragRowView alloc] initWithFrame:NSMakeRect(14.0, 12.0, size.width - 28.0, 44.0)
-                                             bundleURL:bundleURL];
-    [bg addSubview:gDragRow];
+    gDragRow = nil;
+    if (!picker) {
+        gDragRow = [[SilasDragRowView alloc] initWithFrame:NSMakeRect(14.0, 12.0, size.width - 28.0, 44.0)
+                                                 bundleURL:bundleURL];
+        [bg addSubview:gDragRow];
+    }
 
-    gFallbackLabel = [NSTextField wrappingLabelWithString:@"Click + in Applications, pick Silas, then switch it on."];
-    gFallbackLabel.frame = NSMakeRect(14.0, 14.0, size.width - 28.0, 38.0);
-    gFallbackLabel.font = [NSFont systemFontOfSize:11.0 weight:NSFontWeightRegular];
+    NSString *help = picker
+        ? @"Use the Add button in Settings to select Silas. Review which apps Silas can control."
+        : @"Drag Silas into the list, then turn it on.\nYou can also use Add (+) in Settings.";
+    gFallbackLabel = [NSTextField wrappingLabelWithString:help];
+    gFallbackLabel.frame = NSMakeRect(14.0, size.height - 73.0, size.width - 28.0, 37.0);
+    gFallbackLabel.font = [NSFont systemFontOfSize:12.0];
     gFallbackLabel.textColor = NSColor.secondaryLabelColor;
-    gFallbackLabel.hidden = YES;
     [bg addSubview:gFallbackLabel];
-
-    gPanel.contentView = bg;
+    return bg;
 }
 
 static void closeGuideOnMain(void) {
@@ -541,7 +563,8 @@ static void tickGuide(void) {
 
     if (!gUserMoved) {
         NSRect settingsAppKit = appKitRect(analysis.settings_frame);
-        NSRect target = placeBesideSettings(settingsAppKit, gPanel.frame.size, accessibilityProtected());
+        NSRect target = placeBesideSettings(settingsAppKit, visibleFrameForSettings(settingsAppKit),
+                                            gPanel.frame.size, gDragRow == nil);
         gPlacing = YES;
         [gPanel setFrame:target display:YES];
         gPlacing = NO;
@@ -555,29 +578,21 @@ void silas_permission_guide_show(void) {
     dispatch_async(dispatch_get_main_queue(), ^{
         openAccessibilityPaneWithRetry();
         NSURL *bundleURL = NSBundle.mainBundle.bundleURL;
-        if (![bundleURL.pathExtension.lowercaseString isEqualToString:@"app"]) {
+        if (!bundleURL.isFileURL || ![bundleURL.pathExtension.lowercaseString isEqualToString:@"app"]) {
             return;
         }
         if (AXIsProcessTrusted()) {
             return;
         }
-        buildPanelIfNeeded(bundleURL);
-        BOOL protectedMode = accessibilityProtected();
+        NSOperatingSystemVersion version = NSProcessInfo.processInfo.operatingSystemVersion;
+        buildPanelIfNeeded(guideSize(version));
+        gPanel.contentView = guideContent(bundleURL, version);
         gDone = NO;
         gSawSettings = NO;
         gUserMoved = NO;
         gStartedAt = CACurrentMediaTime();
         gMissingSince = 0;
         gDoneSince = 0;
-        if (protectedMode) {
-            gTitleLabel.stringValue = [NSString stringWithFormat:@"Click + in %@ and pick Silas", accessibilityListName()];
-            gDragRow.hidden = YES;
-            gFallbackLabel.hidden = NO;
-        } else {
-            gTitleLabel.stringValue = @"Drag Silas into the list, then switch it on";
-            gDragRow.hidden = NO;
-            gFallbackLabel.hidden = YES;
-        }
         [gTimer invalidate];
         gTimer = [NSTimer scheduledTimerWithTimeInterval:0.25
                                                  repeats:YES

@@ -292,6 +292,9 @@ pub async fn capture_hotkey(core: State<'_, Shared>) -> R<String> {
 pub fn open_permission(kind: String) {
     if kind == "accessibility" {
         crate::permission_guide::show_accessibility_guide();
+    } else {
+        // Invalidate pending Settings retries before switching panes.
+        crate::permission_guide::close_guide();
     }
     permissions::open(&kind);
 }

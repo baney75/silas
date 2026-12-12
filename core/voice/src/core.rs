@@ -290,7 +290,7 @@ pub fn key_access_message() -> String {
 /// Fix Permission clears the entry, and removing and re-adding Silas by hand does the same.
 fn key_access_message_for(os: &str) -> String {
     match os {
-        "macos" => "Silas can't hear your key yet. Click Fix Permission on the Silas home screen. If that doesn't work, open System Settings, Privacy & Security, Accessibility, select Silas, click the minus button to remove it, click plus and add Silas from Applications, then turn on its switch.".into(),
+        "macos" => "Silas can't hear your key yet. On Home, click Open Settings and follow the guide. If Silas already looks enabled, Fix Permission clears the old entry and restarts Silas.".into(),
         "linux" => "Silas can't read the keyboard. Reinstall the package, or add the udev rule from the README, then log out and back in.".into(),
         _ => "Silas couldn't start its keyboard listener. Restart Silas.".into(),
     }
@@ -1937,9 +1937,9 @@ mod tests {
         let m = key_access_message_for("macos");
         // home.ts finds the banner by this phrase.
         assert!(m.contains("can't hear your key"));
-        assert!(m.contains("Privacy & Security, Accessibility"));
-        assert!(m.contains("Fix Permission"));
-        assert!(m.contains("click the minus button to remove it, click plus and add Silas"));
+        assert!(m.find("Open Settings").unwrap() < m.find("Fix Permission").unwrap());
+        assert!(m.contains("clears the old entry"));
+        assert!(!m.contains("Accessibility"), "the pane name varies by macOS version");
         // Off and on keeps the stale code requirement; never suggest it.
         let lower = m.to_lowercase();
         for banned in ["toggle", "off and on", "on and off"] {
