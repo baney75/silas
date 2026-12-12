@@ -26,7 +26,7 @@ static NSEvent *mouse(NSEventType type, CGFloat delta) {
 }
 
 static void checkIconDrag(void) {
-    NSURL *url = [NSURL fileURLWithPath:@"/Synthetic Apps/Silas résumé.app" isDirectory:YES];
+    NSURL *url = [NSURL fileURLWithPath:@"/Synthetic Apps/Silas résumé extra long name with spaces beta release.app" isDirectory:YES];
     DragProbe *row = [[DragProbe alloc] initWithFrame:NSMakeRect(0, 0, 270, 44) bundleURL:url];
     assert(row.appIcon != nil);
     assert([row hitTest:NSMakePoint(24, 20)] == row);
@@ -50,20 +50,38 @@ static void checkIconDrag(void) {
 }
 
 static void checkVersion(NSInteger major, NSInteger minor, NSString *name, BOOL expectsDrag) {
-    NSURL *url = [NSURL fileURLWithPath:@"/Synthetic Apps/Silas résumé.app" isDirectory:YES];
+    NSURL *url = [NSURL fileURLWithPath:@"/Synthetic Apps/Silas résumé extra long name with spaces beta release.app" isDirectory:YES];
     NSView *content = guideContent(url, (NSOperatingSystemVersion){major, minor, 0});
     assert([gTitleLabel.stringValue isEqualToString:name]);
     assert((gDragRow != nil) == expectsDrag);
+    assert([gFallbackLabel.stringValue containsString:@"keyboard"]);
+    assert([gFallbackLabel.stringValue containsString:@"Add"]);
+    assert(!NSIntersectsRect(gTitleLabel.frame, gFallbackLabel.frame));
+    NSButton *close = nil;
+    for (NSView *child in content.subviews) {
+        assert(NSContainsRect(content.bounds, child.frame));
+        if ([child isKindOfClass:NSButton.class]) close = (NSButton *)child;
+    }
+    assert(close != nil && !NSIntersectsRect(close.frame, gTitleLabel.frame));
+    assert(!NSIntersectsRect(close.frame, gFallbackLabel.frame));
     assert(NSContainsRect(content.bounds, gFallbackLabel.frame));
     for (NSTextField *label in @[gTitleLabel, gFallbackLabel]) {
         NSSize fit = [label.cell cellSizeForBounds:NSMakeRect(0, 0, label.frame.size.width, 1000)];
         assert(fit.height <= label.frame.size.height && fit.width <= label.frame.size.width);
     }
+    NSView *rowView = gDragRow;
+    showGranted();
+    assert([gTitleLabel.stringValue containsString:@"Keyboard access is on"]);
+    assert(gFallbackLabel.hidden && (!rowView || rowView.hidden));
+    assert(!NSIntersectsRect(close.frame, gTitleLabel.frame));
     if (!expectsDrag) {
         assert(![gFallbackLabel.stringValue containsString:@"Drag"]);
         return;
     }
     SilasDragRowView *row = (SilasDragRowView *)gDragRow;
+    assert(NSContainsRect(row.bounds, row.nameFrame));
+    assert(NSMaxX(row.nameFrame) <= NSWidth(row.bounds) - 72);
+    assert([row.toolTip isEqualToString:row.appName] && row.appName.length > 40);
     assert([row acceptsFirstMouse:nil] && !row.mouseDownCanMoveWindow);
     assert(!NSIntersectsRect(gFallbackLabel.frame, row.frame));
     NSDraggingItem *item = [row appDragItem];

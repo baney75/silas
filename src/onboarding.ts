@@ -62,8 +62,10 @@ export function mountOnboarding(root: HTMLElement, onDone: () => void, opts: { s
   const recommended = () => store.models.find((x) => x.recommended) ?? store.models[0];
   const setupModel = () => store.models.find((x) => x.active) ?? recommended();
   let preparing = false;
+  let downloadFailure = "";
   async function prepareModel(retry = false) {
     if (preparing) return;
+    downloadFailure = "";
     preparing = true;
     drawBg();
     try {
@@ -73,7 +75,12 @@ export function mountOnboarding(root: HTMLElement, onDone: () => void, opts: { s
       if (!m) return;
       const stage = store.progress[m.id]?.stage;
       if (stage === "loading" || store.state.status === "loading") return;
-      if (!m.installed && stage !== "downloading" && stage !== "unpacking") await downloadModel(m.id);
+      if (!m.installed && stage !== "downloading" && stage !== "unpacking") {
+        await downloadModel(m.id, reason => {
+          downloadFailure = reason;
+          return card.isConnected && !!practiceStatus(store.state, false, false).retry;
+        });
+      }
       const fresh = store.models.find((x) => x.id === m.id);
       if (fresh?.installed && ((retry && m.installed) || !store.models.some((x) => x.active))) {
         autoSelected = true;
@@ -90,6 +97,7 @@ export function mountOnboarding(root: HTMLElement, onDone: () => void, opts: { s
   }
   let updatePractice: (() => void) | null = null;
   function drawBg() {
+    bg.title = downloadFailure;
     if (updatePractice) {
       updatePractice();
       return clear(bg);
@@ -102,7 +110,11 @@ export function mountOnboarding(root: HTMLElement, onDone: () => void, opts: { s
     if (p && p.stage === "downloading") text = pct === null ? "Getting the voice model…" : `Getting the voice model · ${pct}%`;
     else if (p && (p.stage === "unpacking" || p.stage === "loading")) text = "Setting up the voice model…";
     else if (store.state.status === "ready") text = "Voice model ready";
-    else if (!preparing && !repair && (store.state.status === "needs_model" || store.state.status === "error")) text = "Voice model setup paused. Retry on the Try it screen.";
+    else if (!preparing && !repair && (store.state.status === "needs_model" || store.state.status === "error")) {
+      text = downloadFailure && !m.installed
+        ? "Voice model download failed. Retry on the Try it screen."
+        : "Voice model setup paused. Retry on the Try it screen.";
+    }
     const ready = store.state.status === "ready";
     bg.className = `onb-bg${ready ? " ok" : ""}`;
     clear(bg, text && steps[index] !== "model" ? h("span", null, ready ? icon("check", 14) : preparing ? h("span", { class: "spinner sm" }) : null, text) : null);
@@ -420,6 +432,7 @@ export function mountOnboarding(root: HTMLElement, onDone: () => void, opts: { s
       }
       finishButton.className = `btn btn-lg ${ready ? "btn-primary" : "btn-ghost"}`;
       finishButton.textContent = ready ? "Start using Silas" : "Skip for now";
+      live.title = status.retry && !m?.installed ? downloadFailure : "";
       retry.hidden = !status.retry;
       retry.textContent = status.retry;
       const missingAccess = skippedAccess && store.state.status === "ready";

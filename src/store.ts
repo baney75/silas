@@ -212,7 +212,7 @@ export function hotkeyLabel(): string {
 }
 
 /** Download a model; progress arrives through the model-progress event. */
-export async function downloadModel(id: string) {
+export async function downloadModel(id: string, showsInlineError?: (reason: string) => boolean) {
   store.progress[id] = { id, downloaded: 0, total: 0, stage: "downloading" };
   notify("progress");
   try {
@@ -220,7 +220,8 @@ export async function downloadModel(id: string) {
   } catch (e) {
     delete store.progress[id];
     notify("progress");
-    toast(`Download failed. ${errorText(e)}`, "error", 6000);
+    const reason = errorText(e);
+    if (!showsInlineError?.(reason)) toast(`Voice model download failed. ${reason}`, "error", 6000);
   }
   await refreshModels();
 }
