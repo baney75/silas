@@ -7,13 +7,22 @@ const { buildSync } = require("esbuild");
 const files = buildSync({
   stdin: { resolveDir: process.cwd(), contents: `
     import { api } from "./src/api";
-    import { applyEngineStatus } from "./src/store";
+    import { applyEngineStatus, store, notify } from "./src/store";
     window.finishRecording = () => {
       for (const status of ["recording", "ready"]) {
         applyEngineStatus(status, null);
       }
     };
     window.publishStatus = applyEngineStatus;
+    window.update = patch => {
+      Object.assign(window.engine, patch);
+      store.state = {...store.state, ...patch, permissions:{...window.permissions}};
+      notify("state");
+    };
+    if (location.search.includes("onboarding")) {
+      api.waitDevicePick = async () => {};
+      api.downloadModel = async () => { throw Error("Offline"); };
+    }
     const get = api.getState;
     window.calls = [];
     window.permissions = {microphone:location.search.includes("both") ? "denied" : "granted",accessibility:"denied"};
@@ -186,6 +195,67 @@ const bundle = ext => files.find(f => f.path.endsWith(ext)).text;
     await page.clock.fastForward(1000);
     await page.locator(".recent-list").waitFor();
     assert.equal(await banner.count(), 0);
+    const button = name => page.getByRole("button", {name,exact:true});
+    const shot = async (name, width) => {
+      const bounds = await page.locator(".onb").evaluate(el => {
+        const card = el.querySelector(".onb-card");
+        const foot = el.querySelector(".onb-foot");
+        return [card.getBoundingClientRect().top, Math.ceil(foot.getBoundingClientRect().bottom), innerHeight];
+      });
+      if (process.env.SHOTS) {
+        await page.screenshot({animations:"disabled",path:process.env.SHOTS + "/" + name + "-" + width + ".png"});
+      }
+      assert.ok(bounds[0] >= 0 && bounds[1] <= bounds[2], name + " outside setup viewport " + bounds);
+    };
+    for (const width of [820,1180]) {
+      await page.setViewportSize({width,height:width === 820 ? 560 : 760});
+      await page.goto("http://silas.invalid/?platform=macos&onboarding&both");
+      await button("Get started").waitFor();
+      await shot("welcome", width);
+      await button("Get started").click();
+      await shot("permissions", width);
+      await reopen.click();
+      await page.clock.fastForward(11000);
+      await reset.waitFor();
+      await shot("reset", width);
+      const larger = await page.addStyleTag({content:".onb-card * { font-size: 22px !important }"});
+      await button("Skip for now").focus();
+      assert.ok(await button("Skip for now").evaluate(el => el === document.activeElement && el.getBoundingClientRect().bottom <= innerHeight));
+      await larger.evaluate(el => el.remove());
+      await button("Skip for now").click();
+      const field = page.getByLabel("Practice area");
+      await field.fill("Preserve this sentence");
+      await button("Retry download").waitFor();
+      await shot("retry", width);
+      assert.doesNotMatch(await page.locator(".onb-card").innerText(), /Hold |Tap again|hands-free/i);
+      await page.evaluate(() => window.update({status:"loading"}));
+      await shot("loading", width);
+      await page.evaluate(() => window.update({status:"ready",model:"parakeet-v3"}));
+      assert.doesNotMatch(await page.locator(".onb-card").innerText(), /Hold |hands-free/i);
+      assert.equal(await field.inputValue(), "Preserve this sentence");
+      await shot("skipped", width);
+      await button("Back").click();
+      const access = (mic,key) => page.evaluate(([microphone,accessibility]) => {
+        window.permissions = {microphone,accessibility};
+        window.update({});
+      },[mic,key]);
+      await access("granted","denied");
+      await shot("partial", width);
+      await access("granted","granted");
+      await page.getByText("You're all set").waitFor();
+      await shot("confirmed", width);
+      await access("granted","denied");
+      await page.clock.fastForward(1200);
+      await reopen.waitFor();
+      assert.equal(await field.count(), 0);
+      await access("granted","granted");
+      await page.clock.fastForward(1100);
+      await field.waitFor();
+      await button("Start using Silas").waitFor();
+      assert.match(await page.locator(".onb-card").innerText(), /Hold/);
+      assert.equal(await field.inputValue(), "Preserve this sentence");
+      await shot("practice", width);
+    }
     console.log("Denied Mac: visible guidance, reopen, explicit reset, Home and grant passed");
   } finally {
     await browser.close();

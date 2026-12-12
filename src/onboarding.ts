@@ -48,6 +48,7 @@ export function mountOnboarding(root: HTMLElement, onDone: () => void, opts: { s
   let asked: Record<string, number> = {};
   let advancing = 0;
   let lastPermKey = "";
+  let practiceText = "";
   let poll = 0;
   let unsub: (() => void) | null = null;
   let autoSelected = false;
@@ -117,6 +118,8 @@ export function mountOnboarding(root: HTMLElement, onDone: () => void, opts: { s
   }
 
   function go(i: number) {
+    const field = card.querySelector<HTMLTextAreaElement>(".try-area");
+    if (field) practiceText = field.value;
     stopLive();
     window.clearTimeout(advancing);
     advancing = 0;
@@ -268,7 +271,21 @@ export function mountOnboarding(root: HTMLElement, onDone: () => void, opts: { s
     }
     const micOk = p.microphone === "granted";
     const all = micOk && p.accessibility === "granted";
-    if (all && !advancing) advancing = window.setTimeout(leave, 800);
+    if (!all && advancing) {
+      window.clearTimeout(advancing);
+      advancing = 0;
+    }
+    if (all && !advancing) advancing = window.setTimeout(async () => {
+      const step = index;
+      try {
+        await refreshState();
+        if (advancing && index === step && !needsAccess()) leave();
+      } catch (error) {
+        advancing = 0;
+        lastPermKey = "";
+        toast(errorText(error), "error");
+      }
+    }, 800);
     return [
       h("h1", { class: "onb-title" }, all ? "You're all set" : repair ? "Silas needs access again" : "Two quick permissions"),
       h(
@@ -338,6 +355,11 @@ export function mountOnboarding(root: HTMLElement, onDone: () => void, opts: { s
       "aria-label": "Practice area",
       "data-autofocus": true,
     });
+    area.value = practiceText;
+    const instruction = h("p", { class: "onb-try-line" });
+    const description = h("p", { class: "onb-body center" });
+    const hint = h("p", { class: "onb-note" });
+    let previous = "";
     const finishButton = h("button", { type: "button", onclick: () => void finish() });
     const retry = h("button", {
       class: "btn btn-primary btn-sm", type: "button",
@@ -351,22 +373,38 @@ export function mountOnboarding(root: HTMLElement, onDone: () => void, opts: { s
       const status = practiceStatus(store.state, !!m?.installed, preparing, m && store.progress[m.id]);
       live.className = `live live-${status.retry ? "error" : store.state.status}`;
       const skippedAccess = needsAccess() || (platform === "linux" && store.state.permissions.accessibility !== "granted");
-      const ready = !skippedAccess && store.state.status === "ready";
+      const ready = !skippedAccess && store.state.status === "ready" && !!store.state.model;
+      const key = JSON.stringify([ready, skippedAccess, hotkeyLabel(), store.settings.tapToToggle, store.state.status]);
+      if (previous !== key) {
+        previous = key;
+        if (ready) {
+          clear(instruction, "Hold ", keycap(hotkeyLabel(), "lg"), " and say something");
+          description.textContent = "Release the key to put your words in the practice area.";
+          hint.textContent = store.settings.tapToToggle ? "Tap once for hands-free. Tap again to stop." : "";
+        } else {
+          const busy = ["recording", "transcribing", "typing"].includes(store.state.status);
+          clear(instruction, busy ? statusText[store.state.status] : skippedAccess ? "Finish setting up access" : "Preparing dictation");
+          description.textContent = busy ? "" : skippedAccess
+            ? "Go back to check permissions. You can still type here."
+            : "You can type here while Silas sets up the speech model.";
+          hint.textContent = "";
+        }
+      }
       finishButton.className = `btn btn-lg ${ready ? "btn-primary" : "btn-ghost"}`;
       finishButton.textContent = ready ? "Start using Silas" : "Skip for now";
       retry.hidden = !status.retry;
       retry.textContent = status.retry;
       const missingAccess = skippedAccess && store.state.status === "ready";
       if (missingAccess) live.className = "live live-error";
-      clear(live, h("span", { class: "dot" }), missingAccess ? "Go back to finish keyboard or microphone access." : status.text);
+      clear(live, h("span", { class: "dot" }), missingAccess ? "Waiting for access" : status.text);
     };
     return [
       h("h1", { class: "onb-title" }, "Try it"),
-      h("p", { class: "onb-try-line" }, "Hold ", keycap(hotkeyLabel(), "lg"), " and say something"),
-      h("p", { class: "onb-body center" }, "Let go when you're done. Silas types into whatever field has focus, like this one."),
+      instruction,
+      description,
       area,
       h("div", { class: "practice-status" }, live, retry),
-      h("p", { class: "onb-note" }, store.settings.tapToToggle ? "Tip: tap the key once for hands-free. Tap again to stop." : ""),
+      hint,
       nav(finishButton),
     ];
   }

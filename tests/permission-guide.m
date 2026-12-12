@@ -4,6 +4,48 @@
 #import "../src-tauri/native/permission_guide.m"
 #import <assert.h>
 
+// Stop at AppKit's drag boundary. The test never begins a system drag.
+@interface DragProbe : SilasDragRowView
+@property(nonatomic, strong) NSDraggingItem *captured;
+@property(nonatomic) NSUInteger starts;
+@end
+@implementation DragProbe
+- (NSDraggingSession *)beginDraggingSessionWithItems:(NSArray<NSDraggingItem *> *)items
+                                              event:(NSEvent *)event source:(id<NSDraggingSource>)source {
+    assert(source == self && items.count == 1 && event == self.mouseDownEvent);
+    self.starts++;
+    self.captured = items.firstObject;
+    return (NSDraggingSession *)[self emptySession];
+}
+- (id)emptySession { return nil; }
+@end
+
+static NSEvent *mouse(NSEventType type, CGFloat delta) {
+    return [NSEvent mouseEventWithType:type location:NSMakePoint(24 + delta, 20) modifierFlags:0
+                             timestamp:0 windowNumber:0 context:nil eventNumber:1 clickCount:1 pressure:1];
+}
+
+static void checkIconDrag(void) {
+    NSURL *url = [NSURL fileURLWithPath:@"/Synthetic Apps/Silas résumé.app" isDirectory:YES];
+    DragProbe *row = [[DragProbe alloc] initWithFrame:NSMakeRect(0, 0, 270, 44) bundleURL:url];
+    assert(row.appIcon != nil);
+    assert([row hitTest:NSMakePoint(24, 20)] == row);
+    NSEvent *down = mouse(NSEventTypeLeftMouseDown, 0);
+    NSEvent *drag = mouse(NSEventTypeLeftMouseDragged, 3);
+    [row mouseDown:down];
+    [row mouseDragged:mouse(NSEventTypeLeftMouseDragged, 2)];
+    [row mouseUp:mouse(NSEventTypeLeftMouseUp, 2)];
+    [row mouseDragged:drag];
+    assert(row.starts == 0);
+    [row mouseDown:down];
+    [row mouseDragged:drag];
+    [row mouseDragged:mouse(NSEventTypeLeftMouseDragged, 12)];
+    assert(row.starts == 1 && row.mouseDownEvent == nil);
+    assert(NSEqualRects(row.captured.draggingFrame, row.bounds));
+    NSString *file = [row.captured.item pasteboardPropertyListForType:NSPasteboardTypeFileURL];
+    assert([[NSURL URLWithString:file].path isEqualToString:url.path]);
+}
+
 static void checkVersion(NSInteger major, NSInteger minor, NSString *name, BOOL expectsDrag) {
     NSURL *url = [NSURL fileURLWithPath:@"/Synthetic Apps/Silas résumé.app" isDirectory:YES];
     NSView *content = guideContent(url, (NSOperatingSystemVersion){major, minor, 0});
@@ -32,6 +74,7 @@ int main(void) {
     @autoreleasepool {
         [NSApplication sharedApplication];
         [NSApp setActivationPolicy:NSApplicationActivationPolicyProhibited];
+        checkIconDrag();
         checkVersion(15, 7, @"Accessibility", YES);
         checkVersion(27, 2, @"Device Control and Data Access", YES);
         checkVersion(27, 3, @"System & App Protection Override", NO);

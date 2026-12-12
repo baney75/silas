@@ -2289,6 +2289,16 @@ button {
 }
 
 @media (max-height: 660px) {
+  .onb {
+    gap: 12px;
+    padding-bottom: 12px;
+  }
+  .onb-card[data-step="permissions"] {
+    padding-block: 24px;
+  }
+  .onb-card[data-step="permissions"] .onb-nav {
+    margin-top: 16px !important;
+  }
   .onb-card[data-step="try"] {
     padding-block: 20px;
   }
