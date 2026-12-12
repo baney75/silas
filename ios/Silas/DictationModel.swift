@@ -199,6 +199,7 @@ final class DictationModel {
         return nil
     }()
     private var simulatedAccess: AVAudioApplication.recordPermission?
+    var shortWindow: Bool { Self.fixture == "short" }
     private var visitedSettings = false
     #endif
 
@@ -210,7 +211,7 @@ final class DictationModel {
         dictionary = PersonalDictionary()
         #if DEBUG
         if let fixture = Self.fixture {
-            simulatedAccess = ["initial", "allow", "error"].contains(fixture) ? .undetermined : fixture == "denied" ? .denied : .granted
+            simulatedAccess = ["initial", "allow", "error"].contains(fixture) ? .undetermined : ["denied", "short"].contains(fixture) ? .denied : .granted
             refreshMicrophone()
             switch fixture {
             case "download": status = .downloading(progress: 0.37)

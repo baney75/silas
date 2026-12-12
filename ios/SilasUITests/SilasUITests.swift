@@ -66,6 +66,7 @@ final class SilasUITests: XCTestCase {
         XCTAssertTrue(cancel.waitForExistence(timeout: 5))
         keep("listening")
         cancel.tap()
+        XCTAssertFalse(element(app, "silas.selftest").exists)
         XCTAssertTrue(app.textViews["silas.transcript"].waitForExistence(timeout: 5))
         XCUIDevice.shared.press(.home)
         app.activate()
@@ -84,6 +85,7 @@ final class SilasUITests: XCTestCase {
         let intent = screen("intent")
         XCTAssertTrue(intent.buttons["Cancel"].exists)
         intent.buttons["silas.hold"].tap()
+        XCTAssertEqual(element(intent, "silas.selftest").label, "Recording finished")
         XCTAssertTrue(intent.textViews["silas.transcript"].waitForExistence(timeout: 5))
         let writing = screen("writing")
         XCTAssertFalse(writing.buttons["silas.hold"].exists)
@@ -96,10 +98,21 @@ final class SilasUITests: XCTestCase {
         keep("large")
     }
 
+    func testShortEditor() {
+        let app = screen("short")
+        checkPunctuation(app, prefix: "short-")
+        unavailable(app)
+        XCTAssertTrue(app.buttons["silas.settings.mic"].isHittable)
+    }
+
     func testSpokenPunctuation() {
         let app = XCUIApplication()
         app.launchArguments = ["-uitest"]
         app.launch()
+        checkPunctuation(app, prefix: "")
+    }
+
+    private func checkPunctuation(_ app: XCUIApplication, prefix: String) {
         let field = app.textViews["silas.transcript"]
         XCTAssertTrue(field.waitForExistence(timeout: 30))
         field.tap()
@@ -117,7 +130,7 @@ final class SilasUITests: XCTestCase {
             return XCTFail("Run with empty history or the previous test fixture")
         }
         if prior.isEmpty { field.typeText(sample) }
-        keep("editing")
+        keep(prefix + "editing")
         done.tap()
         let format = app.buttons["silas.format"]
         XCTAssertTrue(format.waitForExistence(timeout: 5))
@@ -126,13 +139,13 @@ final class SilasUITests: XCTestCase {
         let result = element(app, "silas.formatted")
         XCTAssertTrue(result.waitForExistence(timeout: 5))
         XCTAssertEqual(result.label, formatted)
-        keep("preview")
+        keep(prefix + "preview")
         app.buttons["Cancel"].tap()
         XCTAssertTrue(waitFor(field, toRead: sample))
         format.tap()
         app.buttons["silas.apply"].tap()
         XCTAssertTrue(waitFor(field, toRead: formatted))
-        keep("formatted")
+        keep(prefix + "formatted")
         app.buttons["silas.undo"].tap()
         XCTAssertTrue(waitFor(field, toRead: sample))
     }

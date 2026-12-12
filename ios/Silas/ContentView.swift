@@ -44,7 +44,7 @@ struct PhoneLayout: View {
                 let setup = model.emptySetup && !editing
                 Header(model: model, showHistory: true)
                 if setup { StatusLine(model: model).frame(maxHeight: .infinity) }
-                TranscriptCard(model: model) { editing = $0 }
+                TranscriptCard(model: model, compact: area.size.height < 430) { editing = $0 }
                     .frame(maxHeight: setup ? 126 : .infinity)
                 if !setup && (!editing || model.status == .listening) {
                     let compact = height == .compact
@@ -64,6 +64,9 @@ struct PhoneLayout: View {
             .padding(.bottom, 12)
         }
         .background(Theme.bg.ignoresSafeArea())
+        #if DEBUG
+        .frame(height: model.shortWindow ? 320 : nil)
+        #endif
     }
 }
 
@@ -358,6 +361,7 @@ struct StatusLine: View {
 struct TranscriptCard: View {
     @Bindable var model: DictationModel
     @Environment(\.openURL) private var openURL
+    var compact = false
     var focusChanged: (Bool) -> Void = { _ in }
     @FocusState private var editing: Bool
     @State private var preview: SpokenFormatting?
@@ -369,7 +373,7 @@ struct TranscriptCard: View {
     private var live: Bool { model.status == .listening || model.status == .writing }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
+        VStack(alignment: .leading, spacing: compact ? 4 : 12) {
             HStack {
                 Text(model.status == .listening ? "LIVE" : "TRANSCRIPT")
                     .foregroundStyle(model.status == .listening ? Theme.goldHi : Theme.text3)
@@ -442,7 +446,8 @@ struct TranscriptCard: View {
                 }
             }
         }
-        .padding(16)
+        .padding(.horizontal, 16)
+        .padding(.vertical, compact ? 4 : 16)
         .card()
         .onChange(of: editing) { _, now in
             focusChanged(now)
