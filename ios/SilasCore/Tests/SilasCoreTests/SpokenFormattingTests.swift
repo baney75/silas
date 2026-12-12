@@ -16,6 +16,10 @@ final class SpokenFormattingTests: XCTestCase {
             ("Instructions period\nnpm install", "Instructions.\nnpm install"),
             ("First line.\nNew paragraph. Second line.", "First line.\n\nSecond line."),
             ("First\nNew line second", "First\nsecond"),
+            ("First new line.\nSecond", "First\nSecond"),
+            ("First new paragraph.\nSecond", "First\n\nSecond"),
+            ("Are you coming. Question mark.", "Are you coming?"),
+            ("Based in the U.S. question mark", "Based in the U.S.?"),
             ("One period two", "One. Two"),
             ("One new paragraph iOS and eBay", "One\n\niOS and eBay"),
         ] {
@@ -24,7 +28,7 @@ final class SpokenFormattingTests: XCTestCase {
     }
 
     func testNoOfferForUnrelatedText() {
-        for text in ["", "period", "Periodic tests", "Go to example.com/period.", "a new linear model", "Run --comma now", "new\nline", "Talk about “period” today."] {
+        for text in ["", "\nNew paragraph.", "period", "Periodic tests", "Go to example.com/period.", "a new linear model", "Run --comma now", "new\nline", "Talk about “period” today."] {
             XCTAssertNil(SpokenFormatting(id: UUID(), text: text), text)
         }
     }

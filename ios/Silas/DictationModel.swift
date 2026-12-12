@@ -97,7 +97,7 @@ final class DictationModel {
                 return
             }
             guard let id = selectedID,
-                let i = history.firstIndex(where: { $0.id == id }), history[i].text != text
+                let i = history.firstIndex(where: { $0.id == id }), !history[i].text.utf8.elementsEqual(text.utf8)
             else { return }
             if editBase?.id != id { editBase = (id, history[i].text) }
             history[i].text = text

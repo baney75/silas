@@ -55,6 +55,7 @@ public struct SpokenFormatting: Identifiable {
             case "new line", "new paragraph":
                 let count = text[name].lowercased() == "new line" ? 1 : 2
                 let existing = output.reversed().prefix(while: \.isNewline).count
+                    + text[start...].prefix(while: \.isNewline).count
                 output += String(repeating: "\n", count: max(0, count - existing))
                 capitalize = false
                 continue
@@ -63,11 +64,18 @@ public struct SpokenFormatting: Identifiable {
             case "question mark": mark = "?"
             default: mark = "!"
             }
-            if output.last == "," || output.last.map(String.init) == mark { output.removeLast() }
+            let previous = output.suffix(4)
+            let initialism = previous.count == 4 && previous.first?.isLetter == true
+                && previous.dropFirst().first == "." && previous.dropLast().last?.isLetter == true
+            if output.last == "," || output.last.map(String.init) == mark
+                || (output.last == "." && !initialism && (mark == "?" || mark == "!")) {
+                output.removeLast()
+            }
             output += mark
             capitalize = ".!?".contains(mark)
         }
         append(text[start...])
+        guard output.contains(where: { !$0.isWhitespace }) else { return nil }
         self.init(id: id, source: text, result: output)
     }
 }
