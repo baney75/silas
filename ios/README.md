@@ -45,6 +45,10 @@ The app and keyboard talk through the App Group `group.com.baney.silas`
 **Allow Full Access** to read that shared folder; it sends nothing anywhere. Other keys: globe
 (next keyboard), delete, space, return, and "type last again".
 
+Cancel prevents a late result from being typed automatically. The keyboard can claim a result
+only once. If you return to another field, tap “type last again” to insert the last completed
+dictation there.
+
 Turn it on: Settings › General › Keyboard › Keyboards › Add New Keyboard › Silas, then tap
 Silas and turn on Allow Full Access.
 

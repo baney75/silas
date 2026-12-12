@@ -525,6 +525,75 @@ actor Box {
 }
 
 final class HandoffTests: XCTestCase {
+    func testCancelRejectsLateTextEvenAfterStop() throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let h = Handoff(directory: dir)
+        let field = UUID()
+        h.send(.start, document: field)
+        let cancelled = try XCTUnwrap(h.request?.dictation)
+        h.send(.cancel)
+        h.publish("Too late.", dictation: cancelled)
+        XCTAssertNil(h.takePending(for: field))
+        h.send(.stop, document: field)
+        h.publish("Still too late.", dictation: cancelled)
+        XCTAssertNil(h.takePending(for: field))
+        XCTAssertEqual(h.last?.text, "Still too late.")
+        h.send(.start, document: field)
+        h.publish("Fresh.", dictation: h.request?.dictation)
+        XCTAssertEqual(h.takePending(for: field)?.text, "Fresh.")
+    }
+
+    func testSimultaneousRefreshesClaimOneResult() {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let h = Handoff(directory: dir)
+        let field = UUID()
+        h.send(.start, document: field)
+        let ready = expectation(description: "readers ready")
+        let done = expectation(description: "readers finished")
+        ready.expectedFulfillmentCount = 4
+        done.expectedFulfillmentCount = 4
+        let start = DispatchSemaphore(value: 0)
+        let claims = DispatchSemaphore(value: 0)
+        h.publish(String(repeating: "Hello. ", count: 5000), dictation: h.request?.dictation)
+        for _ in 0..<4 {
+            Thread.detachNewThread {
+                ready.fulfill()
+                start.wait()
+                if Handoff(directory: dir).takePending(for: field) != nil { claims.signal() }
+                done.fulfill()
+            }
+        }
+        wait(for: [ready], timeout: 10)
+        for _ in 0..<4 { start.signal() }
+        wait(for: [done], timeout: 10)
+        XCTAssertEqual(claims.wait(timeout: .now()), .success)
+        XCTAssertEqual(claims.wait(timeout: .now()), .timedOut)
+        XCTAssertNil(h.takePending(for: field))
+    }
+
+    func testReaderDoesNotRemoveNewerPublicationForAnotherField() {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let h = Handoff(directory: dir)
+        let a = UUID(), b = UUID()
+        for _ in 0..<10 {
+            h.send(.start, document: a)
+            h.publish("First.", dictation: h.request?.dictation)
+            DispatchQueue.concurrentPerform(iterations: 2) { i in
+                if i == 0 {
+                    let claimed = h.takePending(for: a)
+                    if let claimed { XCTAssertEqual(claimed.text, "First.") }
+                } else {
+                    h.send(.start, document: b)
+                    h.publish("Second.", dictation: h.request?.dictation)
+                }
+            }
+            XCTAssertEqual(h.takePending(for: b)?.text, "Second.")
+        }
+    }
+
     func testKeyboardRoundTrip() {
         let dir = FileManager.default.temporaryDirectory.appendingPathComponent("silas-handoff-\(UUID())")
         defer { try? FileManager.default.removeItem(at: dir) }
