@@ -85,6 +85,11 @@ final class SilasUITests: XCTestCase {
         XCTAssertEqual(mic.label, "Record")
         let frame = mic.frame
         XCTAssertGreaterThanOrEqual(frame.height, 56)
+        XCTAssertEqual(frame.midX, app.textViews["silas.transcript"].frame.midX, accuracy: 1)
+        let type = app.buttons["silas.type"].frame
+        let words = app.buttons["silas.dictionary"].frame
+        XCTAssertEqual(frame.midX - words.midX, type.midX - frame.midX, accuracy: 1)
+        XCTAssertFalse(words.intersects(frame) || type.intersects(frame))
         keep("allowed")
         mic.tap()
         let cancel = app.buttons["Cancel"]
@@ -151,6 +156,7 @@ final class SilasUITests: XCTestCase {
         let key = ready.buttons["silas.hold"]
         XCTAssertTrue(key.isHittable)
         XCTAssertGreaterThanOrEqual(key.frame.height, 56)
+        XCTAssertEqual(key.frame.midX, ready.textViews["silas.transcript"].frame.midX, accuracy: 1)
         keep("large-ready")
         key.tap()
         let cancel = ready.buttons["Cancel"]
@@ -184,6 +190,9 @@ final class SilasUITests: XCTestCase {
         )
         XCTAssertTrue(app.buttons["silas.hold"].isHittable)
         XCTAssertTrue(app.buttons["silas.type"].isHittable)
+        XCTAssertEqual(app.buttons["silas.hold"].frame.midX, app.textViews["silas.transcript"].frame.midX, accuracy: 1)
+        app.buttons["silas.dictionary"].tap()
+        XCTAssertTrue(app.navigationBars["Dictionary"].waitForExistence(timeout: 5))
     }
 
     private func checkPunctuation(

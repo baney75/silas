@@ -151,7 +151,7 @@ final class DictationModel {
     let engine = SpeechEngine()
     let recorder = Recorder()
     var machine = HoldMachine()
-    private var recordingStarted: Date?
+    private(set) var recordingStarted: Date?
     private var maxTimer: Task<Void, Never>?
     private var saveTask: Task<Void, Never>?
     private var dictionarySaveTask: Task<Void, Never>?
@@ -506,6 +506,7 @@ final class DictationModel {
         #if DEBUG
         if Self.fixture != nil {
             guard microphone == .granted else { return machine.reset() }
+            recordingStarted = Date()
             status = .listening
             return
         }
