@@ -2,7 +2,7 @@ name: Silas
 options:
   bundleIdPrefix: com.baney
   deploymentTarget:
-    iOS: "27.0"
+    iOS: "17.0"
   createIntermediateGroups: true
 packages:
   FluidAudio:
