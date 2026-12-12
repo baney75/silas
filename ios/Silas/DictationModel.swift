@@ -107,6 +107,7 @@ final class DictationModel {
 
     private var microphone = AVAudioApplication.shared.recordPermission
     var needsSettings: Bool { microphone == .denied }
+    var emptySetup: Bool { text.isEmpty && !canRecord && status != .writing }
 
     private func refreshMicrophone() {
         #if DEBUG
@@ -209,7 +210,7 @@ final class DictationModel {
         dictionary = PersonalDictionary()
         #if DEBUG
         if let fixture = Self.fixture {
-            simulatedAccess = ["initial", "allow"].contains(fixture) ? .undetermined : fixture == "denied" ? .denied : .granted
+            simulatedAccess = ["initial", "allow", "error"].contains(fixture) ? .undetermined : fixture == "denied" ? .denied : .granted
             refreshMicrophone()
             switch fixture {
             case "download": status = .downloading(progress: 0.37)
@@ -336,10 +337,8 @@ final class DictationModel {
 
     func prepare() async {
         #if DEBUG
-        if let fixture = Self.fixture {
-            if fixture == "intent" { _ = try? await DictateIntent().perform() }
-            return
-        }
+        if Self.fixture == "intent" { _ = try? await DictateIntent().perform() }
+        if Self.fixture != nil { return }
         #endif
         // One run at a time, and never once the model is loaded: a rerun would flip a live
         // recording or transcription back to Ready and re-enable the idle timer.
@@ -498,7 +497,8 @@ final class DictationModel {
         let token = startToken
         #if DEBUG
         if Self.fixture != nil {
-            if microphone == .granted { status = .listening } else { machine.reset() }
+            guard microphone == .granted else { return machine.reset() }
+            status = .listening
             return
         }
         #endif
@@ -546,7 +546,10 @@ final class DictationModel {
 
     func finish(force: Bool = false) {
         #if DEBUG
-        if Self.fixture != nil { machine.reset(); status = .ready; return }
+        if Self.fixture != nil {
+            if status == .listening { selfTestResult = "Recording finished" }
+            return cancel()
+        }
         #endif
         guard recorder.isCapturing || force else { return }
         stopTimers()
@@ -693,7 +696,7 @@ final class DictationModel {
     /// Clear a model error and go back to Ready if the model is loaded.
     func dismissError() {
         #if DEBUG
-        if Self.fixture != nil { status = .ready; microphone = .undetermined; return }
+        if Self.fixture != nil { status = .ready; return }
         #endif
         Task {
             if await engine.isLoaded {

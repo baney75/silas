@@ -31,10 +31,6 @@ struct ContentView: View {
 
 // MARK: - Layouts
 
-private extension DictationModel {
-    var emptySetup: Bool { text.isEmpty && !canRecord && status != .writing }
-}
-
 /// iPhone, and an iPad in a narrow window: transcript on top, the button at thumb height.
 struct PhoneLayout: View {
     @State private var editing = false
@@ -49,7 +45,7 @@ struct PhoneLayout: View {
                 Header(model: model, showHistory: true)
                 if setup { StatusLine(model: model).frame(maxHeight: .infinity) }
                 TranscriptCard(model: model) { editing = $0 }
-                    .frame(maxHeight: setup ? 156 : .infinity)
+                    .frame(maxHeight: setup ? 126 : .infinity)
                 if !setup && (!editing || model.status == .listening) {
                     let compact = height == .compact
                     let layout = compact ? AnyLayout(HStackLayout(spacing: 30)) : AnyLayout(VStackLayout(spacing: small ? 10 : 16))
@@ -60,6 +56,7 @@ struct PhoneLayout: View {
                             if !compact { Hint(model: model) }
                         }
                     }
+                    .frame(minHeight: model.status == .writing && !compact ? (small ? 170 : 214) : nil)
                 }
             }
             .padding(.horizontal, 16)
@@ -99,7 +96,7 @@ struct WideLayout: View {
                             .frame(maxWidth: .infinity, maxHeight: model.emptySetup ? .infinity : nil)
                         }
                         TranscriptCard(model: model) { editing = $0 }
-                            .frame(maxHeight: model.emptySetup && !editing ? 156 : .infinity)
+                            .frame(maxHeight: model.emptySetup && !editing ? 126 : .infinity)
                     }
                     .padding(.horizontal, wide ? 40 : 24)
                     .padding(.top, 24)
@@ -220,7 +217,7 @@ struct HoldButton: View {
         .accessibilityHint(listening ? "Writes the current recording." : "Starts listening. Activate again to write what you said.")
         .accessibilityIdentifier("silas.hold")
         .accessibilityAction { model.toggle() }
-        .overlay(alignment: .topTrailing) {
+        .overlay(alignment: .trailing) {
             if listening {
                 Button {
                     model.cancel()
@@ -232,7 +229,7 @@ struct HoldButton: View {
                         .background(Circle().fill(Theme.surface2))
                         .overlay(Circle().strokeBorder(Theme.lineStrong))
                 }
-                .offset(x: size < 100 ? 42 : 24, y: -8)
+                .offset(x: 56)
                 .accessibilityLabel("Cancel")
                 .keyboardShortcut(.escape, modifiers: [])
             }
@@ -248,30 +245,26 @@ struct StatusLine: View {
     @ViewBuilder private var statusBadge: some View {
         if model.status == .ready && !model.canRecord {
             let denied = model.needsSettings
-            Image(systemName: denied ? "mic.slash" : "mic.fill")
-                .font(.system(size: model.emptySetup ? 42 : 22))
-                .foregroundStyle(Theme.gold)
-                .accessibilityHidden(true)
-            Text(denied ? "Microphone is off" : "Set up dictation")
-                .font(model.emptySetup ? .system(.title, design: .serif, weight: .semibold) : .headline)
-                .dynamicTypeSize(...DynamicTypeSize.accessibility2)
-                .multilineTextAlignment(.center)
-                .fixedSize(horizontal: false, vertical: true)
-                .foregroundStyle(Theme.goldInk)
-                .accessibilityIdentifier("silas.status")
-            Text(denied ? "Turn on Microphone for Silas." : "Your audio stays on this device.")
-                .font(.subheadline)
-                .fixedSize(horizontal: false, vertical: true)
-                .foregroundStyle(Theme.text2)
-                .multilineTextAlignment(.center)
-            Button(denied ? "Open Settings" : "Allow microphone") { model.enableMicrophone() }
-                .buttonStyle(PrimaryButton())
-                .padding(.top, 6)
+            if model.emptySetup {
+                Image(systemName: denied ? "mic.slash" : "mic.fill")
+                    .font(.system(size: 42)).foregroundStyle(denied ? Theme.red : Theme.gold).accessibilityHidden(true)
+                Text(denied ? "Microphone is off" : "Set up dictation")
+                    .font(.system(.title, design: .serif, weight: .semibold))
+                    .fixedSize(horizontal: false, vertical: true)
+                    .foregroundStyle(denied ? Theme.red : Theme.goldInk)
+                    .accessibilityIdentifier("silas.status")
+                Text(denied ? "Turn on Microphone for Silas." : "Your audio stays on this device.")
+                    .font(.subheadline).foregroundStyle(Theme.text2)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            let settings = model.emptySetup ? "Open Settings" : "Microphone off · Open Settings"
+            Button(denied ? settings : "Allow microphone") { model.enableMicrophone() }
+                .buttonStyle(PrimaryButton(prominent: model.emptySetup))
                 .accessibilityIdentifier(denied ? "silas.settings.mic" : "silas.allow")
         } else if model.emptySetup {
+            if case .error = model.status { Image(systemName: "exclamationmark.circle").font(.largeTitle).foregroundStyle(Theme.red) }
             Text(model.status.label)
                 .font(.system(.title2, design: .serif, weight: .semibold))
-                .multilineTextAlignment(.center)
                 .accessibilityIdentifier("silas.status")
         } else {
             HStack(spacing: 10) {
@@ -297,11 +290,11 @@ struct StatusLine: View {
 
     var body: some View {
         VStack(spacing: 8) {
-            statusBadge
+            statusBadge.multilineTextAlignment(.center)
 
             switch model.status {
             case .loading, .writing:
-                ProgressView().tint(Theme.gold)
+                ProgressView().controlSize(.large).tint(Theme.goldHi)
             case .downloading(let p):
                 VStack(spacing: 6) {
                     ProgressView(value: p > 0 ? p : nil).tint(Theme.gold).frame(maxWidth: 320)
@@ -315,7 +308,7 @@ struct StatusLine: View {
                     Text(message).font(.subheadline).foregroundStyle(Theme.red)
                         .multilineTextAlignment(.center)
                     Button("Try again") { model.dismissError() }
-                        .buttonStyle(PrimaryButton())
+                        .buttonStyle(PrimaryButton(prominent: model.emptySetup))
                 }
             default:
                 if model.hasFailedClip {
@@ -347,6 +340,7 @@ struct StatusLine: View {
             }
             #endif
         }
+        .dynamicTypeSize(...DynamicTypeSize.accessibility2)
     }
 
     private var dotColor: Color {
@@ -378,8 +372,8 @@ struct TranscriptCard: View {
         VStack(alignment: .leading, spacing: 12) {
             HStack {
                 Text(model.status == .listening ? "LIVE" : "TRANSCRIPT")
+                    .foregroundStyle(model.status == .listening ? Theme.goldHi : Theme.text3)
                     .sectionLabel()
-                    .foregroundStyle(live ? Theme.goldInk : Theme.text3)
                 Spacer()
                 if editing {
                     Button("Done") { editing = false }

@@ -52,11 +52,11 @@ struct DictionaryView: View {
 
             Section {
                 fields {
-                    TextField("Heard", text: $newFrom)
+                    TextField("heard", text: $newFrom)
                         .textInputAutocapitalization(.never)
                         .autocorrectionDisabled()
                     Image(systemName: typeSize.isAccessibilitySize ? "arrow.down" : "arrow.right").foregroundStyle(Theme.text3)
-                    TextField("Write", text: $newTo)
+                    TextField("write", text: $newTo)
                         .textInputAutocapitalization(.never)
                         .autocorrectionDisabled()
                         .onSubmit(addCorrection)
@@ -102,7 +102,7 @@ struct DictionaryView: View {
 
             Section {
                 fields {
-                    TextField("Filler", text: $newFiller)
+                    TextField("A filler to drop", text: $newFiller)
                         .textInputAutocapitalization(.never)
                         .autocorrectionDisabled()
                         .onSubmit(addFiller)
