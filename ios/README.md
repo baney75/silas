@@ -35,7 +35,13 @@ what you said using your spellings. The Silas Keyboard brings dictation to other
 
 ## The Silas Keyboard
 
-iOS keyboards can't use the microphone, so the keyboard asks the app to listen:
+Type directly with the letter keys, even when Full Access is off. Tap Shift for
+one capital, or tap twice quickly to lock it. Tap **123** for numbers and
+**#+=** for symbols. **ABC** brings the letters back. Use the keyboard-down
+button to see the voice controls alone. In a short window, tap **ABC** to type
+and **Voice** to get back to dictation.
+
+Silas records through the app. To dictate, follow these steps.
 
 1. Switch to the Silas keyboard and tap **Open Silas**. If the host allows
    the switch, Silas opens and begins listening.
@@ -49,17 +55,17 @@ original field. If the text is missing, tap **Replay** to insert your last dicta
 
 The app and keyboard talk through the App Group `group.com.baney.silas`
 (`SilasCore/Sources/SilasCore/Handoff.swift`) and Darwin notifications. The keyboard needs
-**Allow Full Access** to read that shared folder; it sends nothing anywhere. Other keys: globe
-(next keyboard), delete, space, return, and Replay.
+**Allow Full Access** to read that shared folder. Manual typing goes directly to the
+active field. The globe switches keyboards when iOS asks the extension to show it.
 
 Cancel prevents a late result from being typed automatically. The keyboard can claim a result
 only once. If you return to another field, tap Replay to insert the last completed dictation there.
 
-If the keyboard says **Access off**, open Settings › General › Keyboard › Keyboards › Silas
+If the keyboard says **Voice off**, open Settings › General › Keyboard › Keyboards › Silas
 and turn on **Allow Full Access**. If Silas is missing from that list, choose Add New Keyboard
 and select Silas first.
 
-If the keyboard says **No folder**, open Silas › Settings › Silas Keyboard to check whether
+If the keyboard says **Setup issue**, open Silas › Settings › Silas Keyboard to check whether
 the build supports the shared App Group. Changing Full Access alone cannot add that capability.
 
 ## What ships when

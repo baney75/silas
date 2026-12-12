@@ -1,4 +1,4 @@
-// The Silas Keyboard. iOS keyboards can't use the microphone, so the mic key asks the Silas app to
+// The Silas Keyboard. The centered voice key asks the Silas app to
 // listen: the first tap opens Silas by URL, which starts a session that keeps the microphone armed
 // while the person is back in their app; later taps send start and stop through the App Group.
 // The finished text comes back through the App Group and is typed with `textDocumentProxy`.
@@ -7,7 +7,8 @@
 import SilasCore
 import UIKit
 
-private enum Palette {
+enum Palette {
+    static let letter = UIColor(rgb: 0x303034)
     static let bg = UIColor(rgb: 0x0A0A0B)
     static let key = UIColor(rgb: 0x18181B)
     static let keyDown = UIColor(rgb: 0x1F1F23)
@@ -38,6 +39,10 @@ final class KeyboardViewController: UIInputViewController {
     /// The last character this keyboard typed, while the cursor hasn't moved since.
     private var typedTail: Character?
 
+    private let typing = TypingKeys()
+    private let mode = UIButton(type: .system)
+    private var prefersVoice: Bool?
+    private var deleteDocument: UUID?
     private let status = UILabel()
     private let mic = UIButton(type: .custom)
     private let cancel = UIButton(type: .system)
@@ -71,6 +76,8 @@ final class KeyboardViewController: UIInputViewController {
         refreshTimer?.invalidate()
         refreshTimer = nil
         presses.removeAll()
+        typing.reset()
+        typedTail = nil
         stopDeleteRepeat()
     }
 
@@ -81,7 +88,40 @@ final class KeyboardViewController: UIInputViewController {
 
     override func viewDidLayoutSubviews() {
         super.viewDidLayoutSubviews()
-        mic.layer.cornerRadius = mic.bounds.height / 2
+        let compact = view.bounds.height < 244
+        let live = phase == .listening || phase == .writing || presses[cancel] != nil
+        let speech = (prefersVoice ?? compact) || (compact && live)
+        let lettersOnly = compact && !speech
+        let w = min(760, view.bounds.width - 8)
+        let h = view.bounds.height
+        let bar = speech ? h - 54 : lettersOnly ? 0 : min(100, max(44, h - 176))
+        let keyHeight = speech ? min(60, max(44, bar - 64)) : 44.0
+        let center = view.bounds.midX
+        let y = speech ? (bar - keyHeight + 50) / 2 : max(0, bar - keyHeight)
+        status.isHidden = lettersOnly || y < 22
+        status.frame = CGRect(x: 6, y: 0, width: view.bounds.width - 12, height: y)
+        status.numberOfLines = y < 48 ? 1 : 2
+        status.text = y < 48 ? brief : detail
+        mic.isHidden = lettersOnly
+        mic.frame = CGRect(x: center - 70, y: y, width: 140, height: keyHeight)
+        mic.layer.cornerRadius = keyHeight / 2
+        let left = CGRect(x: center - 152, y: y + (keyHeight - 44) / 2, width: 76, height: 44)
+        let right = left.offsetBy(dx: 228, dy: 0)
+        last.frame = left
+        last.isHidden = !replayAvailable || live || lettersOnly
+        cancel.frame = right
+        mode.frame = right
+        mode.isHidden = !cancel.isHidden || lettersOnly || (compact && phase == .writing)
+        if speech != showingVoice {
+            stopDeleteRepeat()
+            showingVoice = speech
+            style(mode, symbol: speech ? nil : "keyboard.chevron.compact.down", title: speech ? "ABC" : nil,
+                  label: speech ? "Show letters" : "Show voice controls and help", id: "silas.kb.mode")
+        }
+        typing.voiceOnly = speech
+        typing.compact = compact
+        typing.frame = CGRect(x: center - w / 2, y: speech ? h - 50 : bar, width: w, height: speech ? 46 : h - bar)
+        typing.setNeedsLayout()
     }
 
     // MARK: State
@@ -98,6 +138,11 @@ final class KeyboardViewController: UIInputViewController {
         launch.refresh(phase: phase, connected: link != nil)
         render(connected: link != nil, preview: session?.preview, canReplay: link?.last?.text.isEmpty == false)
     }
+
+    private var replayAvailable = false
+    private var showingVoice: Bool?
+    private var detail: String?
+    private var brief: String?
 
     private func render(connected: Bool, preview: String?, canReplay: Bool) {
         let symbol: String
@@ -129,13 +174,13 @@ final class KeyboardViewController: UIInputViewController {
             label = "Dictate"
         case .off where !connected:
             if hasFullAccess {
-                status.text = "Shared folder unavailable\nSilas › Settings › Silas Keyboard"
+                status.text = "In Silas, open Settings.\nCheck Silas Keyboard setup."
                 status.accessibilityLabel = "No shared folder. In Silas, open Settings and check Silas Keyboard."
-                title = "No folder"
+                title = "Setup issue"
             } else {
-                status.text = "Settings › General › Keyboard\nKeyboards › Silas › Full Access"
+                status.text = "Settings › General › Keyboard ›\nKeyboards › Silas › Full Access"
                 status.accessibilityLabel = "In Settings, General, Keyboard, Keyboards, Silas, turn on Allow Full Access."
-                title = "Access off"
+                title = "Voice off"
             }
             symbol = "lock.fill"
             label = "Dictation unavailable"
@@ -143,11 +188,11 @@ final class KeyboardViewController: UIInputViewController {
             switch launch {
             case .idle: status.text = "Speak in Silas, then\nreturn to this field."
             case .opening: status.text = "Opening Silas…"
-            case .failed: status.text = "Dictate in Silas, then\nreturn and tap Replay."
+            case .failed: status.text = canReplay ? "Return here after dictation.\nReplay inserts your last result." : "Retry or open Silas manually.\nReturn here after dictation."
             }
-            title = opening ? "Opening" : "Open Silas"
+            title = opening ? "Opening" : launch == .failed ? "Try again" : "Open Silas"
             symbol = opening ? "hourglass" : "arrow.up.forward.app.fill"
-            label = opening ? "Opening Silas" : "Open Silas to dictate"
+            label = opening ? "Opening Silas" : launch == .failed ? "Try again to open Silas" : "Open Silas to dictate"
         }
         var key = UIButton.Configuration.plain()
         key.baseForegroundColor = mic.tintColor
@@ -157,12 +202,26 @@ final class KeyboardViewController: UIInputViewController {
         var name = AttributedString(title)
         name.font = UIFontMetrics(forTextStyle: .callout).scaledFont(
             for: .systemFont(ofSize: 16, weight: .semibold), maximumPointSize: 18, compatibleWith: traitCollection)
+        if !mic.isEnabled {
+            name.foregroundColor = Palette.text2
+            key.imageColorTransformer = UIConfigurationColorTransformer { _ in Palette.text2 }
+        }
         key.attributedTitle = name
         mic.configuration = key
         mic.accessibilityLabel = label
         mic.accessibilityValue = phase.rawValue
         cancel.isHidden = phase != .listening && presses[cancel] == nil
         last.isHidden = !canReplay || phase == .listening || phase == .writing
+        replayAvailable = canReplay
+        detail = status.text
+        if !connected {
+            brief = hasFullAccess ? "Check Silas Keyboard in Silas" : "Allow Full Access for voice"
+        } else if phase == .off && !opening {
+            brief = launch == .failed ? "Retry or open Silas manually" : canReplay ? "Replay inserts your last text" : "Return here after dictation"
+        } else {
+            brief = detail
+        }
+        view.setNeedsLayout()
     }
 
     // MARK: Keys
@@ -209,7 +268,14 @@ final class KeyboardViewController: UIInputViewController {
         type(text)
     }
 
+    @objc private func toggleLayout() {
+        stopDeleteRepeat()
+        prefersVoice = !typing.voiceOnly
+        view.setNeedsLayout()
+    }
+
     @objc private func spaceTapped() {
+        typing.spaceTyped()
         textDocumentProxy.insertText(" ")
         typedTail = " "
     }
@@ -220,6 +286,8 @@ final class KeyboardViewController: UIInputViewController {
     }
 
     @objc private func deleteDown() {
+        stopDeleteRepeat()
+        deleteDocument = textDocumentProxy.documentIdentifier
         deleteOne()
         deleteTimer = Timer.scheduledTimer(withTimeInterval: 0.45, repeats: false) { [weak self] _ in
             self?.deleteTimer = Timer.scheduledTimer(withTimeInterval: 0.08, repeats: true) { [weak self] _ in
@@ -229,6 +297,7 @@ final class KeyboardViewController: UIInputViewController {
     }
 
     private func deleteOne() {
+        guard deleteDocument == textDocumentProxy.documentIdentifier else { stopDeleteRepeat(); return }
         textDocumentProxy.deleteBackward()
         typedTail = nil
     }
@@ -238,6 +307,7 @@ final class KeyboardViewController: UIInputViewController {
     private func stopDeleteRepeat() {
         deleteTimer?.invalidate()
         deleteTimer = nil
+        deleteDocument = nil
     }
 
     /// Type text, with a space before it when it follows a word.
@@ -286,7 +356,7 @@ final class KeyboardViewController: UIInputViewController {
     // MARK: Layout
 
     private func build() {
-        let height = view.heightAnchor.constraint(equalToConstant: 250)
+        let height = view.heightAnchor.constraint(equalToConstant: 288)
         height.priority = .defaultHigh
         height.isActive = true
 
@@ -315,55 +385,18 @@ final class KeyboardViewController: UIInputViewController {
         space.addTarget(self, action: #selector(spaceTapped), for: .touchUpInside)
         style(delete, symbol: "delete.left", label: "Delete", id: "silas.kb.delete")
         delete.addTarget(self, action: #selector(deleteDown), for: .touchDown)
-        delete.addTarget(self, action: #selector(deleteUp), for: [.touchUpInside, .touchUpOutside, .touchCancel])
+        delete.addTarget(self, action: #selector(deleteUp), for: [.touchUpInside, .touchUpOutside, .touchCancel, .touchDragExit])
         style(ret, symbol: "return", label: "Return", id: "silas.kb.return")
         ret.addTarget(self, action: #selector(returnTapped), for: .touchUpInside)
 
-        let middle = UIView()
-        for v in [last, mic, cancel] {
-            v.translatesAutoresizingMaskIntoConstraints = false
-            middle.addSubview(v)
+        typing.install(globe: globe, space: space, delete: delete, enter: ret)
+        typing.insert = { [weak self] text in
+            self?.textDocumentProxy.insertText(text)
+            self?.typedTail = text.last
         }
-        let preferred = mic.heightAnchor.constraint(equalToConstant: 60)
-        preferred.priority = UILayoutPriority(749)
-        NSLayoutConstraint.activate([
-            preferred,
-            mic.centerXAnchor.constraint(equalTo: middle.centerXAnchor),
-            mic.centerYAnchor.constraint(equalTo: middle.centerYAnchor),
-            mic.widthAnchor.constraint(equalToConstant: 136),
-            mic.heightAnchor.constraint(greaterThanOrEqualToConstant: 44),
-            last.trailingAnchor.constraint(equalTo: mic.leadingAnchor, constant: -8),
-            last.centerYAnchor.constraint(equalTo: middle.centerYAnchor),
-            last.widthAnchor.constraint(equalToConstant: 74),
-            last.heightAnchor.constraint(equalToConstant: 44),
-            cancel.leadingAnchor.constraint(equalTo: mic.trailingAnchor, constant: 8),
-            cancel.centerYAnchor.constraint(equalTo: middle.centerYAnchor),
-            cancel.widthAnchor.constraint(equalToConstant: 74),
-            cancel.heightAnchor.constraint(equalToConstant: 44),
-            middle.heightAnchor.constraint(equalTo: mic.heightAnchor),
-        ])
-
-        let bottom = UIStackView(arrangedSubviews: [globe, space, delete, ret])
-        bottom.spacing = 6
-        bottom.distribution = .fill
-        for v in [globe, delete, ret] {
-            v.widthAnchor.constraint(equalToConstant: 56).isActive = true
-        }
-        bottom.heightAnchor.constraint(equalToConstant: 46).isActive = true
-
-        let column = UIStackView(arrangedSubviews: [status, middle, bottom])
-        column.axis = .vertical
-        column.spacing = 7
-        column.translatesAutoresizingMaskIntoConstraints = false
-        view.addSubview(column)
-        NSLayoutConstraint.activate([
-            column.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 8),
-            column.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -8),
-            column.centerYAnchor.constraint(equalTo: view.centerYAnchor),
-            column.topAnchor.constraint(greaterThanOrEqualTo: view.topAnchor, constant: 4),
-            column.bottomAnchor.constraint(lessThanOrEqualTo: view.bottomAnchor, constant: -4),
-            status.heightAnchor.constraint(greaterThanOrEqualToConstant: 50),
-        ])
+        typing.showVoice = { [weak self] in self?.toggleLayout() }
+        mode.addTarget(self, action: #selector(toggleLayout), for: .touchUpInside)
+        for v in [status, last, mic, cancel, mode, typing] { view.addSubview(v) }
         render(connected: false, preview: nil, canReplay: false)
     }
 
@@ -377,7 +410,10 @@ final class KeyboardViewController: UIInputViewController {
         var config = UIButton.Configuration.filled()
         config.baseBackgroundColor = Palette.key
         config.baseForegroundColor = Palette.text
-        config.cornerStyle = .medium
+        config.cornerStyle = .fixed
+        config.background.cornerRadius = 7
+        config.background.backgroundInsets = .init(top: 3, leading: 2, bottom: 3, trailing: 2)
+        config.contentInsets = .zero
         if let symbol {
             config.image = UIImage(systemName: symbol, withConfiguration: UIImage.SymbolConfiguration(pointSize: 17, weight: .medium))
         }
