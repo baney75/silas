@@ -6,6 +6,7 @@ final class TypingKeys: UIView {
     var insert: ((String) -> Void)?
     var showVoice: (() -> Void)?
     private var plane = KeyPlane()
+    private var pressedPages: [UIButton: KeyPlane.Page] = [:]
     private let rows = [10, 10, 7].map { count in (0..<count).map { _ in UIButton(type: .custom) } }
     private let shift = UIButton(type: .custom)
     private let numbers = UIButton(type: .custom)
@@ -20,6 +21,8 @@ final class TypingKeys: UIView {
         controls = [globe, space, delete, enter]
         for b in rows.flatMap({ $0 }) + [shift, numbers, period, voice] + controls { addSubview(b) }
         for b in rows.flatMap({ $0 }) + [period] {
+            b.addTarget(self, action: #selector(rememberPage), for: .touchDown)
+            b.addTarget(self, action: #selector(forgetPage), for: [.touchCancel, .touchUpOutside])
             b.addTarget(self, action: #selector(tap), for: .touchUpInside)
         }
         shift.addTarget(self, action: #selector(shiftTapped), for: .touchUpInside)
@@ -33,9 +36,18 @@ final class TypingKeys: UIView {
     }
 
     func reset() {
+        pressedPages.removeAll()
         plane = KeyPlane()
         update()
     }
+
+    func showLetters() {
+        plane.showLetters()
+        update()
+    }
+
+    @objc private func rememberPage(_ key: UIButton) { pressedPages[key] = plane.page }
+    @objc private func forgetPage(_ key: UIButton) { pressedPages[key] = nil }
 
     func spaceTyped() {
         guard plane.page != .letters || plane.shiftState == .once else { return }
@@ -47,7 +59,10 @@ final class TypingKeys: UIView {
         guard let title = key.configuration?.title else { return }
         let before = plane.shiftState
         let page = plane.page
-        insert?(plane.take(title))
+        // Accessibility activation can arrive without a preceding touch.
+        let pressedOn = pressedPages.removeValue(forKey: key) ?? page
+        guard let text = plane.take(title, pressedOn: pressedOn) else { return }
+        insert?(text)
         if before != plane.shiftState || page != plane.page { update() }
     }
 

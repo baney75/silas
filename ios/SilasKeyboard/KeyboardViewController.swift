@@ -270,6 +270,7 @@ final class KeyboardViewController: UIInputViewController {
 
     @objc private func toggleLayout() {
         stopDeleteRepeat()
+        if typing.voiceOnly { typing.showLetters() }
         prefersVoice = !typing.voiceOnly
         view.setNeedsLayout()
     }

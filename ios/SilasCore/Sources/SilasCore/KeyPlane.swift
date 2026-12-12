@@ -19,6 +19,10 @@ public struct KeyPlane {
         }
     }
 
+    public mutating func showLetters() {
+        if page != .letters { toggleNumbers() }
+    }
+
     public mutating func toggleNumbers() {
         page = page == .letters ? .numbers : .letters
         shiftState = .off
@@ -36,6 +40,12 @@ public struct KeyPlane {
             shiftState = shiftState == .off ? .once : .off
         }
         lastShift = shiftState == .once ? seconds : nil
+    }
+
+    /// A reused button can have a different character by the time the finger lifts.
+    public mutating func take(_ key: String, pressedOn pageAtTouchDown: Page) -> String? {
+        guard pageAtTouchDown == page else { return nil }
+        return take(key)
     }
 
     public mutating func take(_ key: String) -> String {

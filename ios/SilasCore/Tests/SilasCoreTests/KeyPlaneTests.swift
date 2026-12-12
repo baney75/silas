@@ -11,6 +11,24 @@ final class KeyPlaneTests: XCTestCase {
         XCTAssertEqual(field, "Meet at noon.")
     }
 
+    func testABCShowsLettersFromEitherOtherPage() {
+        for symbols in [false, true] {
+            var keys = KeyPlane()
+            keys.toggleNumbers()
+            if symbols { keys.shift(at: 1) }
+            keys.showLetters()
+            XCTAssertEqual(keys.rows.first, "qwertyuiop")
+        }
+    }
+
+    func testHeldLetterCannotInsertReplacementNumber() {
+        var keys = KeyPlane()
+        let held = keys.page
+        keys.toggleNumbers()
+        XCTAssertNil(keys.take("1", pressedOn: held))
+        XCTAssertEqual(keys.take("1", pressedOn: .numbers), "1")
+    }
+
     func testShiftAndLock() {
         var keys = KeyPlane()
         keys.shift(at: 1)
