@@ -12,10 +12,107 @@ final class SilasUITests: XCTestCase {
         XCUIApplication(bundleIdentifier: "com.apple.Preferences").terminate()
     }
 
+    private func screen(_ fixture: String, large: Bool = false) -> XCUIApplication {
+        let app = XCUIApplication()
+        app.launchArguments = ["-uitest", "-screen", fixture]
+        if large { app.launchArguments += ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"] }
+        app.launch()
+        let view = ["intent", "writing"].contains(fixture) ? "silas.preview" : "silas.transcript"
+        XCTAssertTrue(element(app, view).waitForExistence(timeout: 20))
+        return app
+    }
+
+    private func unavailable(_ app: XCUIApplication) {
+        XCTAssertFalse(app.buttons["silas.hold"].exists)
+        XCTAssertFalse(app.staticTexts.containing(NSPredicate(format: "label CONTAINS[c] 'speak'")).firstMatch.exists)
+        let field = app.textViews["silas.transcript"]
+        XCTAssertTrue(field.isHittable)
+        XCTAssertGreaterThan(field.frame.height, 44)
+    }
+
+    func testSetup() {
+        for (state, label) in [("download", "37%"), ("loading", "Loading model"), ("error", "Dictation unavailable")] {
+            let app = screen(state)
+            unavailable(app)
+            XCTAssertTrue(element(app, "silas.status").label.contains(label))
+            keep(state)
+            if state == "error" {
+                app.buttons["Try again"].tap()
+                XCTAssertTrue(app.buttons["silas.allow"].waitForExistence(timeout: 5))
+                XCUIDevice.shared.press(.home)
+                app.activate()
+                XCTAssertTrue(app.buttons["silas.allow"].exists)
+            }
+        }
+    }
+
+    func testMicrophoneAccess() {
+        let app = screen("initial")
+        unavailable(app)
+        keep("first")
+        app.buttons["silas.allow"].tap()
+        let settings = app.buttons["silas.settings.mic"]
+        XCTAssertTrue(settings.waitForExistence(timeout: 5))
+        unavailable(app)
+        keep("denied")
+        settings.tap()
+        unavailable(app)
+        settings.tap()
+        let mic = app.buttons["silas.hold"]
+        XCTAssertTrue(mic.waitForExistence(timeout: 5))
+        keep("allowed")
+        mic.tap()
+        let cancel = app.buttons["Cancel"]
+        XCTAssertTrue(cancel.waitForExistence(timeout: 5))
+        keep("listening")
+        cancel.tap()
+        XCTAssertFalse(element(app, "silas.selftest").exists)
+        XCTAssertTrue(app.textViews["silas.transcript"].waitForExistence(timeout: 5))
+        XCUIDevice.shared.press(.home)
+        app.activate()
+        XCTAssertTrue(settings.waitForExistence(timeout: 5))
+        unavailable(app)
+    }
+
+    func testGrantAndDictationControls() {
+        let app = screen("allow")
+        app.buttons["silas.allow"].tap()
+        let mic = app.buttons["silas.hold"]
+        XCTAssertTrue(mic.waitForExistence(timeout: 5))
+        mic.press(forDuration: 0.6)
+        XCTAssertEqual(element(app, "silas.selftest").label, "Recording finished")
+        XCTAssertTrue(app.textViews["silas.transcript"].waitForExistence(timeout: 5))
+        let intent = screen("intent")
+        XCTAssertTrue(intent.buttons["Cancel"].exists)
+        intent.buttons["silas.hold"].tap()
+        XCTAssertEqual(element(intent, "silas.selftest").label, "Recording finished")
+        XCTAssertTrue(intent.textViews["silas.transcript"].waitForExistence(timeout: 5))
+        let writing = screen("writing")
+        XCTAssertFalse(writing.buttons["silas.hold"].exists)
+        keep("writing")
+    }
+
+    func testLargeText() {
+        let app = screen("denied", large: true)
+        XCTAssertTrue(app.buttons["silas.settings.mic"].isHittable)
+        keep("large")
+    }
+
+    func testShortEditor() {
+        let app = screen("short")
+        checkPunctuation(app, prefix: "short-")
+        unavailable(app)
+        XCTAssertTrue(app.buttons["silas.settings.mic"].isHittable)
+    }
+
     func testSpokenPunctuation() {
         let app = XCUIApplication()
         app.launchArguments = ["-uitest"]
         app.launch()
+        checkPunctuation(app, prefix: "")
+    }
+
+    private func checkPunctuation(_ app: XCUIApplication, prefix: String) {
         let field = app.textViews["silas.transcript"]
         XCTAssertTrue(field.waitForExistence(timeout: 30))
         field.tap()
@@ -33,7 +130,7 @@ final class SilasUITests: XCTestCase {
             return XCTFail("Run with empty history or the previous test fixture")
         }
         if prior.isEmpty { field.typeText(sample) }
-        keep("editing")
+        keep(prefix + "editing")
         done.tap()
         let format = app.buttons["silas.format"]
         XCTAssertTrue(format.waitForExistence(timeout: 5))
@@ -42,13 +139,13 @@ final class SilasUITests: XCTestCase {
         let result = element(app, "silas.formatted")
         XCTAssertTrue(result.waitForExistence(timeout: 5))
         XCTAssertEqual(result.label, formatted)
-        keep("preview")
+        keep(prefix + "preview")
         app.buttons["Cancel"].tap()
         XCTAssertTrue(waitFor(field, toRead: sample))
         format.tap()
         app.buttons["silas.apply"].tap()
         XCTAssertTrue(waitFor(field, toRead: formatted))
-        keep("formatted")
+        keep(prefix + "formatted")
         app.buttons["silas.undo"].tap()
         XCTAssertTrue(waitFor(field, toRead: sample))
     }
@@ -56,7 +153,7 @@ final class SilasUITests: XCTestCase {
     /// The app opens to the dictation screen.
     func testLaunch() {
         let app = XCUIApplication()
-        app.launchArguments = ["-uitest"]
+        app.launchArguments = ["-uitest", "-screen", "ready"]
         app.launch()
         XCTAssertTrue(app.buttons["silas.hold"].waitForExistence(timeout: 30))
         XCTAssertTrue(element(app, "silas.status").exists)
@@ -72,7 +169,8 @@ final class SilasUITests: XCTestCase {
         let result = element(app, "silas.selftest")
         // A fresh simulator downloads about 480 MB first.
         XCTAssertTrue(result.waitForExistence(timeout: 1800), "the self-test never finished")
-        XCTAssertTrue(element(app, "silas.status").label.contains("Ready"), element(app, "silas.status").label)
+        XCTAssertTrue(["silas.hold", "silas.allow", "silas.settings.mic"].contains { app.buttons[$0].exists })
+        XCTAssertFalse(XCUIApplication(bundleIdentifier: "com.apple.springboard").alerts.firstMatch.exists)
         let text = result.label.lowercased()
         XCTAssertTrue(text.contains("writes what you say"), "self-test heard: \(result.label)")
         keep("ready")

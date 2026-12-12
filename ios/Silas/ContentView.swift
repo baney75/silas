@@ -38,30 +38,41 @@ struct PhoneLayout: View {
     @Bindable var model: DictationModel
 
     var body: some View {
-        ZStack {
-            Theme.bg.ignoresSafeArea()
-            VStack(spacing: 16) {
+        GeometryReader { area in
+            let small = area.size.height < 710
+            VStack(spacing: small ? 10 : 16) {
+                let setup = model.emptySetup && !editing
                 Header(model: model, showHistory: true)
-                TranscriptCard(model: model) { editing = $0 }
-                if !editing || model.status == .listening {
+                if setup { StatusLine(model: model).frame(maxHeight: .infinity) }
+                TranscriptCard(model: model, compact: area.size.height < 430) { editing = $0 }
+                    .frame(maxHeight: setup ? 126 : .infinity)
+                if !setup && (!editing || model.status == .listening) {
                     let compact = height == .compact
-                    let layout = compact ? AnyLayout(HStackLayout()) : AnyLayout(VStackLayout(spacing: 16))
+                    let layout = compact ? AnyLayout(HStackLayout(spacing: 30)) : AnyLayout(VStackLayout(spacing: small ? 10 : 16))
                     layout {
                         StatusLine(model: model)
-                        HoldButton(model: model, size: compact ? 72 : 132)
-                        if !compact { Hint(model: model) }
+                        if model.canRecord {
+                            HoldButton(model: model, size: compact ? 72 : small ? 100 : 132)
+                            if !compact { Hint(model: model) }
+                        }
                     }
+                    .frame(minHeight: model.status == .writing && !compact ? (small ? 170 : 214) : nil)
                 }
             }
             .padding(.horizontal, 16)
             .padding(.top, 8)
             .padding(.bottom, 12)
         }
+        .background(Theme.bg.ignoresSafeArea())
+        #if DEBUG
+        .frame(height: model.shortWindow ? 320 : nil)
+        #endif
     }
 }
 
 /// iPad: dictation on the left, history on the right (or below, in portrait).
 struct WideLayout: View {
+    @State private var editing = false
     @Bindable var model: DictationModel
 
     var body: some View {
@@ -77,13 +88,18 @@ struct WideLayout: View {
                 layout {
                     VStack(spacing: 24) {
                         Header(model: model, showHistory: false)
-                        VStack(spacing: 18) {
-                            HoldButton(model: model, size: 200)
-                            Hint(model: model)
-                            StatusLine(model: model)
+                        if !editing || model.status == .listening {
+                            VStack(spacing: 18) {
+                                if model.canRecord {
+                                    HoldButton(model: model, size: 200)
+                                    Hint(model: model)
+                                }
+                                StatusLine(model: model)
+                            }
+                            .frame(maxWidth: .infinity, maxHeight: model.emptySetup ? .infinity : nil)
                         }
-                        .frame(maxWidth: .infinity)
-                        TranscriptCard(model: model)
+                        TranscriptCard(model: model) { editing = $0 }
+                            .frame(maxHeight: model.emptySetup && !editing ? 126 : .infinity)
                     }
                     .padding(.horizontal, wide ? 40 : 24)
                     .padding(.top, 24)
@@ -168,7 +184,6 @@ struct HoldButton: View {
 
     var body: some View {
         let listening = model.status == .listening
-        let writing = model.status == .writing
         ZStack {
             // Glow that follows the voice.
             Circle()
@@ -182,19 +197,14 @@ struct HoldButton: View {
                 .overlay(Circle().strokeBorder(listening ? Theme.goldHi : Theme.goldLine, lineWidth: 2))
                 .frame(width: size, height: size)
                 .shadow(color: .black.opacity(0.5), radius: 16, y: 8)
-            if writing {
-                ProgressView().controlSize(.large).tint(Theme.gold)
-            } else {
-                Image(systemName: listening ? "waveform" : "mic.fill")
-                    .font(.system(size: size * 0.32, weight: .medium))
-                    .foregroundStyle(listening ? Theme.primaryFg : Theme.gold)
-                    .symbolEffect(.variableColor.iterative, isActive: listening)
-            }
+            Image(systemName: listening ? "waveform" : "mic.fill")
+                .font(.system(size: size * 0.32, weight: .medium))
+                .foregroundStyle(listening ? Theme.primaryFg : Theme.gold)
+                .symbolEffect(.variableColor.iterative, isActive: listening)
         }
         .scaleEffect(pressed ? 0.96 : 1)
         .animation(.spring(response: 0.25, dampingFraction: 0.7), value: pressed)
         .animation(.easeInOut(duration: 0.2), value: model.status)
-        .opacity(model.canRecord || writing ? 1 : 0.45)
         .contentShape(Circle())
         .gesture(
             DragGesture(minimumDistance: 0)
@@ -204,7 +214,13 @@ struct HoldButton: View {
             if isDown { model.press() } else { model.release() }
         }
         .onDisappear { if pressed { model.release() } }
-        .overlay(alignment: .topTrailing) {
+        .accessibilityElement()
+        .accessibilityAddTraits(.isButton)
+        .accessibilityLabel(listening ? "Stop and write" : "Dictate")
+        .accessibilityHint(listening ? "Writes the current recording." : "Starts listening. Activate again to write what you said.")
+        .accessibilityIdentifier("silas.hold")
+        .accessibilityAction { model.toggle() }
+        .overlay(alignment: .trailing) {
             if listening {
                 Button {
                     model.cancel()
@@ -212,22 +228,15 @@ struct HoldButton: View {
                     Image(systemName: "xmark")
                         .font(.system(size: 15, weight: .bold))
                         .foregroundStyle(Theme.text2)
-                        .frame(width: 40, height: 40)
+                        .frame(width: 44, height: 44)
                         .background(Circle().fill(Theme.surface2))
                         .overlay(Circle().strokeBorder(Theme.lineStrong))
                 }
-                .offset(x: 24, y: -8)
+                .offset(x: 56)
                 .accessibilityLabel("Cancel")
                 .keyboardShortcut(.escape, modifiers: [])
             }
         }
-        .accessibilityElement()
-        .accessibilityAddTraits(.isButton)
-        .accessibilityLabel(listening ? "Stop and write" : "Dictate")
-        .accessibilityHint("Starts listening. Activate again to write what you said.")
-        .accessibilityIdentifier("silas.hold")
-        .accessibilityAction { model.toggle() }
-        .accessibilityAction(named: "Cancel") { if listening { model.cancel() } }
     }
 }
 
@@ -236,8 +245,31 @@ struct HoldButton: View {
 struct StatusLine: View {
     @Bindable var model: DictationModel
 
-    var body: some View {
-        VStack(spacing: 8) {
+    @ViewBuilder private var statusBadge: some View {
+        if model.status == .ready && !model.canRecord {
+            let denied = model.needsSettings
+            if model.emptySetup {
+                Image(systemName: denied ? "mic.slash" : "mic.fill")
+                    .font(.system(size: 42)).foregroundStyle(denied ? Theme.red : Theme.gold).accessibilityHidden(true)
+                Text(denied ? "Microphone is off" : "Set up dictation")
+                    .font(.system(.title, design: .serif, weight: .semibold))
+                    .fixedSize(horizontal: false, vertical: true)
+                    .foregroundStyle(denied ? Theme.red : Theme.goldInk)
+                    .accessibilityIdentifier("silas.status")
+                Text(denied ? "Turn on Microphone for Silas." : "Your audio stays on this device.")
+                    .font(.subheadline).foregroundStyle(Theme.text2)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            let settings = model.emptySetup ? "Open Settings" : "Microphone off · Open Settings"
+            Button(denied ? settings : "Allow microphone") { model.enableMicrophone() }
+                .buttonStyle(PrimaryButton(prominent: model.emptySetup))
+                .accessibilityIdentifier(denied ? "silas.settings.mic" : "silas.allow")
+        } else if model.emptySetup {
+            if case .error = model.status { Image(systemName: "exclamationmark.circle").font(.largeTitle).foregroundStyle(Theme.red) }
+            Text(model.status.label)
+                .font(.system(.title2, design: .serif, weight: .semibold))
+                .accessibilityIdentifier("silas.status")
+        } else {
             HStack(spacing: 10) {
                 Circle().fill(dotColor).frame(width: 9, height: 9)
                 Text(model.status.label)
@@ -256,22 +288,30 @@ struct StatusLine: View {
             .overlay(Capsule().strokeBorder(Theme.line))
             .accessibilityElement(children: .combine)
             .accessibilityIdentifier("silas.status")
+        }
+    }
+
+    var body: some View {
+        VStack(spacing: 8) {
+            statusBadge.multilineTextAlignment(.center)
 
             switch model.status {
+            case .loading, .writing:
+                ProgressView().controlSize(.large).tint(Theme.goldHi)
             case .downloading(let p):
                 VStack(spacing: 6) {
-                    ProgressView(value: p).tint(Theme.gold).frame(maxWidth: 320)
-                    Text("One-time download, about 480 MB. After this, Silas works offline.")
-                        .font(.system(size: 13))
-                        .foregroundStyle(Theme.text3)
+                    ProgressView(value: p > 0 ? p : nil).tint(Theme.gold).frame(maxWidth: 320)
+                    Text("One download, about 480 MB. Then dictation works offline.")
+                        .font(.subheadline)
+                        .foregroundStyle(Theme.text2)
                         .multilineTextAlignment(.center)
                 }
             case .error(let message):
                 VStack(spacing: 8) {
-                    Text(message).font(.system(size: 14)).foregroundStyle(Theme.red)
+                    Text(message).font(.subheadline).foregroundStyle(Theme.red)
                         .multilineTextAlignment(.center)
                     Button("Try again") { model.dismissError() }
-                        .buttonStyle(SecondaryButton())
+                        .buttonStyle(PrimaryButton(prominent: model.emptySetup))
                 }
             default:
                 if model.hasFailedClip {
@@ -303,6 +343,7 @@ struct StatusLine: View {
             }
             #endif
         }
+        .dynamicTypeSize(...DynamicTypeSize.accessibility2)
     }
 
     private var dotColor: Color {
@@ -320,6 +361,7 @@ struct StatusLine: View {
 struct TranscriptCard: View {
     @Bindable var model: DictationModel
     @Environment(\.openURL) private var openURL
+    var compact = false
     var focusChanged: (Bool) -> Void = { _ in }
     @FocusState private var editing: Bool
     @State private var preview: SpokenFormatting?
@@ -331,24 +373,24 @@ struct TranscriptCard: View {
     private var live: Bool { model.status == .listening || model.status == .writing }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
+        VStack(alignment: .leading, spacing: compact ? 4 : 12) {
             HStack {
-                Text(live ? "LIVE" : "TRANSCRIPT")
+                Text(model.status == .listening ? "LIVE" : "TRANSCRIPT")
+                    .foregroundStyle(model.status == .listening ? Theme.goldHi : Theme.text3)
                     .sectionLabel()
-                    .foregroundStyle(live ? Theme.goldInk : Theme.text3)
                 Spacer()
                 if editing {
                     Button("Done") { editing = false }
                         .frame(minHeight: 44)
                         .accessibilityIdentifier("silas.done")
                 } else if canExport {
-                    formatAction
+                    formatAction.dynamicTypeSize(...DynamicTypeSize.xxxLarge)
                 }
             }
             ZStack(alignment: .topLeading) {
                 if live {
                     ScrollView {
-                        Text(model.preview.isEmpty ? (model.status == .writing ? "Writing…" : "Listening…") : model.preview)
+                        Text(model.preview.isEmpty ? "Your words will appear here." : model.preview)
                             .font(.title3)
                             .lineSpacing(5)
                             .foregroundStyle(model.preview.isEmpty ? Theme.text3 : Theme.text2)
@@ -359,17 +401,26 @@ struct TranscriptCard: View {
                     }
                     .defaultScrollAnchor(.bottom)
                 } else {
-                    if model.text.isEmpty && !editing {
-                        VStack(spacing: 12) {
-                            Image(systemName: "waveform")
-                                .font(.largeTitle)
-                                .foregroundStyle(Theme.gold)
-                                .accessibilityHidden(true)
-                            Text("Speak or type")
-                                .font(.system(.title2, design: .serif, weight: .semibold))
-                            Text("Edit a word to teach Silas your spelling.")
-                                .font(.body)
-                                .foregroundStyle(Theme.text2)
+                    if model.emptySetup && !editing {
+                        Label("Type instead", systemImage: "square.and.pencil")
+                            .font(.title3)
+                            .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
+                            .foregroundStyle(Theme.text2)
+                            .allowsHitTesting(false)
+                    } else if model.text.isEmpty && !editing {
+                        ViewThatFits(in: .vertical) {
+                            VStack(spacing: 12) {
+                                Image(systemName: "square.and.pencil")
+                                    .font(.largeTitle)
+                                    .foregroundStyle(Theme.gold)
+                                    .accessibilityHidden(true)
+                                Text("Tap to type")
+                                    .font(.system(.title2, design: .serif, weight: .semibold))
+                                Text("Edit a word to teach Silas your spelling.")
+                                    .font(.body)
+                                    .foregroundStyle(Theme.text2)
+                            }
+                            Text("Tap to type").font(.headline)
                         }
                         .multilineTextAlignment(.center)
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -395,7 +446,8 @@ struct TranscriptCard: View {
                 }
             }
         }
-        .padding(16)
+        .padding(.horizontal, 16)
+        .padding(.vertical, compact ? 4 : 16)
         .card()
         .onChange(of: editing) { _, now in
             focusChanged(now)
@@ -442,12 +494,12 @@ struct TranscriptCard: View {
             Button {
                 model.undoFormatting()
             } label: {
-                Label("Undo", systemImage: "arrow.uturn.backward")
+                Label("Undo", systemImage: "arrow.uturn.backward").frame(minHeight: 44)
             }
             .accessibilityIdentifier("silas.undo")
         } else if let id = model.selectedID, let edit = SpokenFormatting(id: id, text: model.text) {
             Button { preview = edit } label: {
-                Label("Format", systemImage: "textformat")
+                Label("Format", systemImage: "textformat").frame(minHeight: 44)
             }
             .accessibilityIdentifier("silas.format")
             .accessibilityHint("Preview spoken punctuation and line breaks.")
@@ -468,6 +520,7 @@ struct TranscriptCard: View {
             Label("Share", systemImage: "square.and.arrow.up")
         }
         .labelStyle(.iconOnly)
+        .font(.system(size: 21, weight: .medium))
         .frame(width: 44, height: 44)
         .simultaneousGesture(TapGesture().onEnded { model.commitEdit() })
     }
@@ -483,6 +536,7 @@ struct TranscriptCard: View {
             Label("Save to Obsidian", systemImage: "square.and.arrow.down")
         }
         .labelStyle(.iconOnly)
+        .font(.system(size: 21, weight: .medium))
         .frame(width: 44, height: 44)
     }
 }

@@ -17,11 +17,11 @@ enum Status: Equatable {
     var label: String {
         switch self {
         case .loading: return "Loading model…"
-        case .downloading(let p): return "Downloading speech model · \(Int(p * 100))%"
+        case .downloading(let p): return p == 0 ? "Starting download…" : "Downloading model · \(Int(p * 100))%"
         case .ready: return "Ready"
         case .listening: return "Listening"
         case .writing: return "Writing…"
-        case .error: return "Something went wrong"
+        case .error: return "Dictation unavailable"
         }
     }
 }
@@ -105,9 +105,45 @@ final class DictationModel {
         }
     }
 
+    private var microphone = AVAudioApplication.shared.recordPermission
+    var needsSettings: Bool { microphone == .denied }
+    var emptySetup: Bool { text.isEmpty && !canRecord && status != .writing }
+
+    private func refreshMicrophone() {
+        #if DEBUG
+        if let simulatedAccess { microphone = simulatedAccess; return }
+        #endif
+        microphone = AVAudioApplication.shared.recordPermission
+    }
+
+    func enableMicrophone() {
+        #if DEBUG
+        if let fixture = Self.fixture {
+            if microphone == .undetermined {
+                simulatedAccess = fixture == "allow" ? .granted : .denied
+            } else {
+                // Return from Settings unchanged once and grant on the second visit.
+                simulatedAccess = visitedSettings ? .granted : .denied
+                visitedSettings = true
+            }
+            becameActive()
+            return
+        }
+        #endif
+        if needsSettings {
+            if let url = URL(string: UIApplication.openSettingsURLString) { UIApplication.shared.open(url) }
+        } else if microphone == .undetermined {
+            Task {
+                _ = await AVAudioApplication.requestRecordPermission()
+                refreshMicrophone()
+            }
+        }
+    }
+
     var canRecord: Bool {
         switch status {
-        case .ready, .listening: return true
+        case .ready: return microphone == .granted
+        case .listening: return true
         default: return false
         }
     }
@@ -153,16 +189,19 @@ final class DictationModel {
     #if DEBUG
     /// The bundled self-test clip's text, for the UI test.
     private(set) var selfTestResult: String?
-    #endif
 
-    /// UI tests launch with `-uitest`: no up-front microphone prompt over the screen under test.
-    static let isUITest: Bool = {
-        #if DEBUG
-        return ProcessInfo.processInfo.arguments.contains("-uitest")
-        #else
-        return false
+    // Opt-in simulator states. No recorder, permission prompt, history file or sync.
+    private static let fixture: String? = {
+        let args = ProcessInfo.processInfo.arguments
+        #if targetEnvironment(simulator)
+        if args.contains("-uitest"), let i = args.firstIndex(of: "-screen"), i + 1 < args.count { return args[i + 1] }
         #endif
+        return nil
     }()
+    private var simulatedAccess: AVAudioApplication.recordPermission?
+    var shortWindow: Bool { Self.fixture == "short" }
+    private var visitedSettings = false
+    #endif
 
     /// Hands-free left on by mistake would grow without end; stop at 5 minutes like the desktop.
     private static let maxRecording: Duration = .seconds(300)
@@ -170,6 +209,20 @@ final class DictationModel {
 
     private init() {
         dictionary = PersonalDictionary()
+        #if DEBUG
+        if let fixture = Self.fixture {
+            simulatedAccess = ["initial", "allow", "error"].contains(fixture) ? .undetermined : ["denied", "short"].contains(fixture) ? .denied : .granted
+            refreshMicrophone()
+            switch fixture {
+            case "download": status = .downloading(progress: 0.37)
+            case "loading": status = .loading
+            case "error": status = .error("Couldn't download the speech model. Check Wi-Fi and try again.")
+            case "writing": status = .writing
+            default: status = .ready
+            }
+            return
+        }
+        #endif
         loadDictionary()
         protectedDataObserver = NotificationCenter.default.addObserver(
             forName: UIApplication.protectedDataDidBecomeAvailableNotification, object: nil, queue: .main
@@ -259,6 +312,9 @@ final class DictationModel {
     }
 
     func leavingForeground() {
+        #if DEBUG
+        if Self.fixture == "initial" { simulatedAccess = .denied }
+        #endif
         commitEdit()
         // A keyboard session keeps listening in the background; that is its whole point.
         if !keyboardSession { finishIfRecording() }
@@ -267,6 +323,10 @@ final class DictationModel {
     }
 
     func becameActive() {
+        refreshMicrophone()
+        #if DEBUG
+        if Self.fixture != nil { return }
+        #endif
         if !historyLoaded { loadHistory() }
         if !dictionaryLoaded { loadDictionary() }
         if unsavedChanges { persist() }
@@ -277,6 +337,10 @@ final class DictationModel {
     // MARK: Model
 
     func prepare() async {
+        #if DEBUG
+        if Self.fixture == "intent" { _ = try? await DictateIntent().perform() }
+        if Self.fixture != nil { return }
+        #endif
         // One run at a time, and never once the model is loaded: a rerun would flip a live
         // recording or transcription back to Ready and re-enable the idle timer.
         guard !preparing else { return }
@@ -304,10 +368,6 @@ final class DictationModel {
             try await engine.prepare()
             monitor?.cancel()
             status = .ready
-            // Ask now, so the system alert never lands under a finger mid-hold.
-            if AVAudioApplication.shared.recordPermission == .undetermined, pendingStart == nil, !Self.isUITest {
-                _ = await AVAudioApplication.requestRecordPermission()
-            }
             if let p = pendingStart {
                 pendingStart = nil
                 startHandsFree(toKeyboard: p == .keyboard)
@@ -360,11 +420,6 @@ final class DictationModel {
 
     func press() {
         guard canRecord else { return }
-        if AVAudioApplication.shared.recordPermission == .undetermined {
-            // Never start a hold under the permission alert: the system cancels the touch.
-            Task { _ = await AVAudioApplication.requestRecordPermission() }
-            return
-        }
         act(machine.press())
     }
 
@@ -396,6 +451,9 @@ final class DictationModel {
     }
 
     func cancel() {
+        #if DEBUG
+        if Self.fixture != nil { machine.reset(); status = .ready; return }
+        #endif
         guard recorder.isCapturing else { return }
         machine.reset()
         stopTimers()
@@ -438,14 +496,21 @@ final class DictationModel {
     private func start(toKeyboard: Bool) {
         startToken += 1
         let token = startToken
+        #if DEBUG
+        if Self.fixture != nil {
+            guard microphone == .granted else { return machine.reset() }
+            status = .listening
+            return
+        }
+        #endif
         commitEdit()
         Task {
             let granted = await AVAudioApplication.requestRecordPermission()
             // A newer press or a stop owns the gesture now; leave its state alone.
             guard token == startToken else { return }
-            guard granted else {
+            refreshMicrophone()
+            guard granted, microphone == .granted else {
                 machine.reset()
-                status = .error("Silas needs the microphone. Turn it on in Settings › Apps › Silas.")
                 return
             }
             // The press may have ended while the permission prompt was up.
@@ -481,6 +546,12 @@ final class DictationModel {
     }
 
     func finish(force: Bool = false) {
+        #if DEBUG
+        if Self.fixture != nil {
+            if status == .listening { selfTestResult = "Recording finished" }
+            return cancel()
+        }
+        #endif
         guard recorder.isCapturing || force else { return }
         stopTimers()
         machine.reset()
@@ -625,6 +696,9 @@ final class DictationModel {
 
     /// Clear a model error and go back to Ready if the model is loaded.
     func dismissError() {
+        #if DEBUG
+        if Self.fixture != nil { status = .ready; return }
+        #endif
         Task {
             if await engine.isLoaded {
                 status = .ready

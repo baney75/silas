@@ -71,11 +71,14 @@ extension View {
 }
 
 struct PrimaryButton: ButtonStyle {
+    var prominent = false
     @Environment(\.isEnabled) private var enabled
 
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
-            .font(.system(size: 17, weight: .semibold))
+            .font(.body.weight(.semibold))
+            .dynamicTypeSize(...(prominent ? DynamicTypeSize.accessibility2 : .xxLarge))
+            .padding(.vertical, prominent ? 9 : 0)
             .foregroundStyle(Theme.primaryFg)
             .padding(.horizontal, 20)
             .frame(minHeight: 48)
