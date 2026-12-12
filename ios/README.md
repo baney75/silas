@@ -1,13 +1,14 @@
 # Silas for iPhone and iPad
 
-Silas targets iOS and iPadOS 17 or later. Hold the button, speak, then let go. Silas writes
+Silas targets iOS and iPadOS 17 or later. Hold Record, speak, then let go. Silas writes
 what you said using your spellings. The Silas Keyboard brings dictation to other apps.
 
 - **Speech:** Parakeet TDT v3 on the device through [FluidAudio](https://github.com/FluidInference/FluidAudio)
   0.9.1 (CoreML). The model (about 480 MB) downloads once from Hugging Face on first launch.
   Audio never leaves the device and there are no analytics.
-- **Button:** hold to speak, release to write. A tap (under 0.28 s, like the desktop key)
-  starts hands-free; tap again to write. The × cancels. Recording stops at 5 minutes.
+- **Record** starts hands-free on a tap under 0.28 seconds. Tap Stop to write.
+  You can also hold Record and release to write. To discard the recording, tap Cancel
+  or slide onto Cancel before releasing a hold. Recording stops at 5 minutes.
 - **Live text:** while you speak, Silas re-reads what it has heard every second or so with the
   same loaded model and shows it.
 - **Spoken punctuation** lets you preview “Meet at noon period new paragraph Bring lunch”
@@ -53,11 +54,13 @@ The app and keyboard talk through the App Group `group.com.baney.silas`
 
 Cancel prevents a late result from being typed automatically. The keyboard can claim a result
 only once. If you return to another field, tap Replay to insert the last completed dictation there.
-If the mic cannot open Silas, dictate in the app, return to your text field and tap Replay.
-The lock means the keyboard needs Full Access or cannot reach its shared folder.
 
-Turn it on: Settings › General › Keyboard › Keyboards › Add New Keyboard › Silas, then tap
-Silas and turn on Allow Full Access.
+If the keyboard says **Access off**, open Settings › General › Keyboard › Keyboards › Silas
+and turn on **Allow Full Access**. If Silas is missing from that list, choose Add New Keyboard
+and select Silas first.
+
+If the keyboard says **No folder**, open Silas › Settings › Silas Keyboard to check whether
+the build supports the shared App Group. Changing Full Access alone cannot add that capability.
 
 ## What ships when
 
