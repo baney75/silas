@@ -128,12 +128,15 @@ final class KeyboardViewController: UIInputViewController {
             symbol = "waveform"
             label = "Dictate"
         case .off where !connected:
-            status.text = hasFullAccess
-                ? "In Silas, open Settings.\nCheck Silas Keyboard."
-                : "Silas keyboard settings\nTurn on Allow Full Access."
-            status.accessibilityLabel = hasFullAccess ? nil :
-                "Turn on Allow Full Access for Silas in Settings, General, Keyboard, Keyboards."
-            title = "Locked"
+            if hasFullAccess {
+                status.text = "Shared folder unavailable\nSilas › Settings › Silas Keyboard"
+                status.accessibilityLabel = "No shared folder. In Silas, open Settings and check Silas Keyboard."
+                title = "No folder"
+            } else {
+                status.text = "Settings › General › Keyboard\nKeyboards › Silas › Full Access"
+                status.accessibilityLabel = "In Settings, General, Keyboard, Keyboards, Silas, turn on Allow Full Access."
+                title = "Access off"
+            }
             symbol = "lock.fill"
             label = "Dictation unavailable"
         case .off:
