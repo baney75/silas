@@ -33,12 +33,15 @@ what you said using your spellings. The Silas Keyboard brings dictation to other
 
 iOS keyboards can't use the microphone, so the keyboard asks the app to listen:
 
-1. In any app, switch to the Silas keyboard and tap the mic. Silas opens
-   (`silas://dictate?from=keyboard`) and starts listening.
-2. Speak, then go back to your app (the "◀" in the corner) and tap the mic again to stop, or
-   tap the big button in Silas. The text is typed where you were, with `textDocumentProxy`.
-3. For five minutes after, the microphone stays armed (the background audio mode, so iOS
-   shows the microphone indicator) and the mic key starts and stops without leaving your app.
+1. Switch to the Silas keyboard and tap **Open Silas**. If the host allows
+   the switch, Silas opens and begins listening.
+2. Speak, return to your original field and tap **Stop**. The keyboard
+   inserts the result when the field still matches.
+3. For five minutes the microphone stays armed and iOS shows its microphone
+   indicator. Tap **Dictate** and **Stop** to speak again without leaving the app.
+
+If the switch fails, open Silas yourself, dictate there and return to the
+original field. If the text is missing, tap **Replay** to insert your last dictation.
 
 The app and keyboard talk through the App Group `group.com.baney.silas`
 (`SilasCore/Sources/SilasCore/Handoff.swift`) and Darwin notifications. The keyboard needs

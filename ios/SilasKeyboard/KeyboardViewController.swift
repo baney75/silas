@@ -51,6 +51,10 @@ final class KeyboardViewController: UIInputViewController {
         super.viewDidLoad()
         view.backgroundColor = Palette.bg
         build()
+        registerForTraitChanges([UITraitPreferredContentSizeCategory.self]) { (keyboard: KeyboardViewController, _) in
+            keyboard.updateTitles()
+            keyboard.refresh()
+        }
     }
 
     override func viewWillAppear(_ animated: Bool) {
@@ -97,6 +101,7 @@ final class KeyboardViewController: UIInputViewController {
 
     private func render(connected: Bool, preview: String?, canReplay: Bool) {
         let symbol: String
+        let title: String
         let label: String
         status.textColor = Palette.text
         status.accessibilityLabel = nil
@@ -109,35 +114,48 @@ final class KeyboardViewController: UIInputViewController {
         switch phase {
         case .listening:
             status.text = preview ?? "Listening… tap to write"
+            title = "Stop"
             symbol = "stop.fill"
             label = "Stop and write"
         case .writing:
             status.text = "Writing…"
+            title = "Writing"
             symbol = "hourglass"
             label = "Writing"
         case .armed:
             status.text = "Tap to speak"
-            symbol = "mic.fill"
+            title = "Dictate"
+            symbol = "waveform"
             label = "Dictate"
         case .off where !connected:
             status.text = hasFullAccess
-                ? "Open Silas and check\nkeyboard setup."
-                : "Turn on Allow Full Access\nin Silas keyboard settings."
+                ? "In Silas, open Settings.\nCheck Silas Keyboard."
+                : "Silas keyboard settings\nTurn on Allow Full Access."
             status.accessibilityLabel = hasFullAccess ? nil :
                 "Turn on Allow Full Access for Silas in Settings, General, Keyboard, Keyboards."
+            title = "Locked"
             symbol = "lock.fill"
             label = "Dictation unavailable"
         case .off:
             switch launch {
-            case .idle: status.text = "Tap to open Silas.\nReturn here to write."
+            case .idle: status.text = "Speak in Silas, then\nreturn to this field."
             case .opening: status.text = "Opening Silas…"
             case .failed: status.text = "Dictate in Silas, then\nreturn and tap Replay."
             }
+            title = opening ? "Opening" : "Open Silas"
             symbol = opening ? "hourglass" : "arrow.up.forward.app.fill"
             label = opening ? "Opening Silas" : "Open Silas to dictate"
         }
-        let config = UIImage.SymbolConfiguration(pointSize: 28, weight: .semibold)
-        mic.setImage(UIImage(systemName: symbol, withConfiguration: config), for: .normal)
+        var key = UIButton.Configuration.plain()
+        key.baseForegroundColor = mic.tintColor
+        key.image = UIImage(systemName: symbol, withConfiguration: UIImage.SymbolConfiguration(pointSize: 18, weight: .semibold))
+        key.imagePadding = 6
+        key.contentInsets = NSDirectionalEdgeInsets(top: 2, leading: 4, bottom: 2, trailing: 4)
+        var name = AttributedString(title)
+        name.font = UIFontMetrics(forTextStyle: .callout).scaledFont(
+            for: .systemFont(ofSize: 16, weight: .semibold), maximumPointSize: 18, compatibleWith: traitCollection)
+        key.attributedTitle = name
+        mic.configuration = key
         mic.accessibilityLabel = label
         mic.accessibilityValue = phase.rawValue
         cancel.isHidden = phase != .listening && presses[cancel] == nil
@@ -278,6 +296,7 @@ final class KeyboardViewController: UIInputViewController {
         status.accessibilityIdentifier = "silas.kb.status"
 
         mic.layer.borderWidth = 2
+        mic.clipsToBounds = true
         mic.accessibilityIdentifier = "silas.kb.mic"
         for key in [mic, cancel] {
             key.addTarget(self, action: #selector(rememberPress), for: .touchDown)
@@ -285,13 +304,11 @@ final class KeyboardViewController: UIInputViewController {
         }
         mic.addTarget(self, action: #selector(micTapped), for: .touchUpInside)
 
-        style(cancel, title: "Cancel", label: "Cancel", id: "silas.kb.cancel")
+        updateTitles()
         cancel.addTarget(self, action: #selector(cancelTapped), for: .touchUpInside)
-        style(last, title: "Replay", label: "Replay last dictation", id: "silas.kb.last")
         last.addTarget(self, action: #selector(lastTapped), for: .touchUpInside)
         style(globe, symbol: "globe", label: "Next keyboard", id: "silas.kb.globe")
         globe.addTarget(self, action: #selector(handleInputModeList(from:with:)), for: .allTouchEvents)
-        style(space, title: "space", label: "Space", id: "silas.kb.space")
         space.addTarget(self, action: #selector(spaceTapped), for: .touchUpInside)
         style(delete, symbol: "delete.left", label: "Delete", id: "silas.kb.delete")
         delete.addTarget(self, action: #selector(deleteDown), for: .touchDown)
@@ -304,21 +321,21 @@ final class KeyboardViewController: UIInputViewController {
             v.translatesAutoresizingMaskIntoConstraints = false
             middle.addSubview(v)
         }
-        let preferred = mic.heightAnchor.constraint(equalToConstant: 76)
+        let preferred = mic.heightAnchor.constraint(equalToConstant: 60)
         preferred.priority = UILayoutPriority(749)
         NSLayoutConstraint.activate([
             preferred,
             mic.centerXAnchor.constraint(equalTo: middle.centerXAnchor),
             mic.centerYAnchor.constraint(equalTo: middle.centerYAnchor),
-            mic.widthAnchor.constraint(equalTo: mic.heightAnchor),
+            mic.widthAnchor.constraint(equalToConstant: 136),
             mic.heightAnchor.constraint(greaterThanOrEqualToConstant: 44),
-            last.trailingAnchor.constraint(equalTo: mic.leadingAnchor, constant: -12),
+            last.trailingAnchor.constraint(equalTo: mic.leadingAnchor, constant: -8),
             last.centerYAnchor.constraint(equalTo: middle.centerYAnchor),
-            last.widthAnchor.constraint(equalToConstant: 92),
+            last.widthAnchor.constraint(equalToConstant: 74),
             last.heightAnchor.constraint(equalToConstant: 44),
-            cancel.leadingAnchor.constraint(equalTo: mic.trailingAnchor, constant: 12),
+            cancel.leadingAnchor.constraint(equalTo: mic.trailingAnchor, constant: 8),
             cancel.centerYAnchor.constraint(equalTo: middle.centerYAnchor),
-            cancel.widthAnchor.constraint(equalToConstant: 92),
+            cancel.widthAnchor.constraint(equalToConstant: 74),
             cancel.heightAnchor.constraint(equalToConstant: 44),
             middle.heightAnchor.constraint(equalTo: mic.heightAnchor),
         ])
@@ -345,6 +362,12 @@ final class KeyboardViewController: UIInputViewController {
             status.heightAnchor.constraint(greaterThanOrEqualToConstant: 50),
         ])
         render(connected: false, preview: nil, canReplay: false)
+    }
+
+    private func updateTitles() {
+        style(cancel, title: "Cancel", label: "Cancel", id: "silas.kb.cancel")
+        style(last, title: "Replay", label: "Replay last dictation", id: "silas.kb.last")
+        style(space, title: "space", label: "Space", id: "silas.kb.space")
     }
 
     private func style(_ b: UIButton, symbol: String? = nil, title: String? = nil, label: String, id: String) {
