@@ -24,9 +24,47 @@ public struct SpokenFormatting: Identifiable {
     private static let command = try! NSRegularExpression(
         pattern: #"(?i)(?:(?<=\S)[ \t]+|(?<=\n)[ \t]*(?=new ))(comma|period|question mark|exclamation (?:mark|point)|new (?:line|paragraph))[.,!?:]?(?=\s|$)"#)
 
-    public init?(id: UUID, text: String) {
+    // Only a standalone cue with a replacement can offer a restart. Check the
+    // original words first so spoken punctuation cannot manufacture that cue.
+    private static func restart(_ text: String) -> String? {
+        guard let cue = text.range(of: "scratch that.", options: .caseInsensitive) else { return nil }
+        let left = text[..<cue.lowerBound]
+        let right = text[cue.upperBound...]
+        guard !left.localizedCaseInsensitiveContains("scratch that"),
+            !right.localizedCaseInsensitiveContains("scratch that"),
+            left.last == " ", right.first == " "
+        else { return nil }
+
+        let before = left.dropLast()
+        guard let end = before.last, ".!?".contains(end) else { return nil }
+        let previous = before.dropLast()
+        let boundary = previous.lastIndex { $0.isNewline || ".!?".contains($0) }
+        // A title or initial can look like a sentence boundary. Never leave a
+        // fragment like "We spoke to Dr." in front of the replacement.
+        if let boundary, previous[boundary] == "." {
+            let token = previous[..<boundary].split(whereSeparator: \.isWhitespace).last ?? ""
+            if token.count <= 1 || token.contains(".") ||
+                ["dr", "mr", "mrs", "ms", "prof", "sr", "jr", "st", "rev", "gen", "lt", "sgt", "capt"].contains(token.lowercased()) {
+                return nil
+            }
+        }
+        let line = boundary.map { previous[previous.index(after: $0)...] } ?? previous
+        let sentence = line.drop(while: { $0 == " " || $0 == "\t" })
+        let replacement = right.drop(while: { $0 == " " || $0 == "\t" })
+        guard sentence.first?.isUppercase == true, sentence.contains(" "),
+            replacement.first?.isLetter == true,
+            !replacement.lowercased().hasPrefix("new line"),
+            !replacement.lowercased().hasPrefix("new paragraph"),
+            !sentence.localizedCaseInsensitiveContains("new line"),
+            !sentence.localizedCaseInsensitiveContains("new paragraph")
+        else { return nil }
+        return String(text[..<sentence.startIndex]) + replacement
+    }
+
+    public init?(id: UUID, text source: String) {
+        let text = Self.restart(source) ?? source
         let matches = Self.command.matches(in: text, range: NSRange(text.startIndex..., in: text))
-        guard !matches.isEmpty else { return nil }
+        guard !matches.isEmpty || text != source else { return nil }
         var output = ""
         var start = text.startIndex
         var capitalize = false
@@ -76,6 +114,6 @@ public struct SpokenFormatting: Identifiable {
         }
         append(text[start...])
         guard output.contains(where: { !$0.isWhitespace }) else { return nil }
-        self.init(id: id, source: text, result: output)
+        self.init(id: id, source: source, result: output)
     }
 }
