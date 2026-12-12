@@ -10,6 +10,10 @@ what you said using your spellings. The Silas Keyboard brings dictation to other
   starts hands-free; tap again to write. The × cancels. Recording stops at 5 minutes.
 - **Live text:** while you speak, Silas re-reads what it has heard every second or so with the
   same loaded model and shows it.
+- **Spoken punctuation** lets you preview “Meet at noon period new paragraph Bring lunch”
+  as two paragraphs. Tap Apply to keep the change or Cancel to keep the original.
+  Undo restores the exact text until the next edit or dictation. This action does
+  not teach your dictionary any replacements.
 - **Cleanup and dictionary:** the desktop's rules, ported to Swift in `SilasCore`: fillers and
   stutters, your words (close-sounding words snap to your spelling, by Double Metaphone and
   edit distance), corrections with the common-word guard, and learning from your edits. Edit a

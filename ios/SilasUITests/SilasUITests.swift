@@ -12,6 +12,47 @@ final class SilasUITests: XCTestCase {
         XCUIApplication(bundleIdentifier: "com.apple.Preferences").terminate()
     }
 
+    func testSpokenPunctuation() {
+        let app = XCUIApplication()
+        app.launchArguments = ["-uitest"]
+        app.launch()
+        let field = app.textViews["silas.transcript"]
+        XCTAssertTrue(field.waitForExistence(timeout: 30))
+        field.tap()
+        let done = app.buttons["silas.done"]
+        XCTAssertTrue(done.waitForExistence(timeout: 5))
+        let keyboard = app.keyboards.firstMatch
+        XCTAssertTrue(keyboard.waitForExistence(timeout: 5))
+        XCTAssertGreaterThan(field.frame.height, 100)
+        XCTAssertLessThanOrEqual(field.frame.maxY, keyboard.frame.minY + 1)
+        XCTAssertTrue(done.isHittable)
+        let sample = "Are we still on question mark New paragraph Meet at noon period"
+        // Allow a repeat run on the fixture. Never edit another dictation.
+        let prior = field.value as? String ?? ""
+        guard prior.isEmpty || prior == sample else {
+            return XCTFail("Run with empty history or the previous test fixture")
+        }
+        if prior.isEmpty { field.typeText(sample) }
+        keep("editing")
+        done.tap()
+        let format = app.buttons["silas.format"]
+        XCTAssertTrue(format.waitForExistence(timeout: 5))
+        format.tap()
+        let formatted = "Are we still on?\n\nMeet at noon."
+        let result = element(app, "silas.formatted")
+        XCTAssertTrue(result.waitForExistence(timeout: 5))
+        XCTAssertEqual(result.label, formatted)
+        keep("preview")
+        app.buttons["Cancel"].tap()
+        XCTAssertTrue(waitFor(field, toRead: sample))
+        format.tap()
+        app.buttons["silas.apply"].tap()
+        XCTAssertTrue(waitFor(field, toRead: formatted))
+        keep("formatted")
+        app.buttons["silas.undo"].tap()
+        XCTAssertTrue(waitFor(field, toRead: sample))
+    }
+
     /// The app opens to the dictation screen.
     func testLaunch() {
         let app = XCUIApplication()

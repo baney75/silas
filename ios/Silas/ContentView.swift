@@ -33,6 +33,8 @@ struct ContentView: View {
 
 /// iPhone, and an iPad in a narrow window: transcript on top, the button at thumb height.
 struct PhoneLayout: View {
+    @State private var editing = false
+    @Environment(\.verticalSizeClass) private var height
     @Bindable var model: DictationModel
 
     var body: some View {
@@ -40,10 +42,16 @@ struct PhoneLayout: View {
             Theme.bg.ignoresSafeArea()
             VStack(spacing: 16) {
                 Header(model: model, showHistory: true)
-                TranscriptCard(model: model)
-                StatusLine(model: model)
-                HoldButton(model: model, size: 148)
-                Hint(model: model)
+                TranscriptCard(model: model) { editing = $0 }
+                if !editing || model.status == .listening {
+                    let compact = height == .compact
+                    let layout = compact ? AnyLayout(HStackLayout()) : AnyLayout(VStackLayout(spacing: 16))
+                    layout {
+                        StatusLine(model: model)
+                        HoldButton(model: model, size: compact ? 72 : 132)
+                        if !compact { Hint(model: model) }
+                    }
+                }
             }
             .padding(.horizontal, 16)
             .padding(.top, 8)
@@ -277,8 +285,8 @@ struct StatusLine: View {
                                 .buttonStyle(SecondaryButton())
                         }
                     }
-                } else {
-                    Text(model.notice ?? " ")
+                } else if let notice = model.notice {
+                    Text(notice)
                         .font(.system(size: 14))
                         .foregroundStyle(Theme.text3)
                         .lineLimit(2)
@@ -312,7 +320,13 @@ struct StatusLine: View {
 struct TranscriptCard: View {
     @Bindable var model: DictationModel
     @Environment(\.openURL) private var openURL
+    var focusChanged: (Bool) -> Void = { _ in }
     @FocusState private var editing: Bool
+    @State private var preview: SpokenFormatting?
+
+    private var canExport: Bool {
+        !live && !editing && !model.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
 
     private var live: Bool { model.status == .listening || model.status == .writing }
 
@@ -325,14 +339,17 @@ struct TranscriptCard: View {
                 Spacer()
                 if editing {
                     Button("Done") { editing = false }
-                        .font(.system(size: 15, weight: .semibold))
+                        .frame(minHeight: 44)
+                        .accessibilityIdentifier("silas.done")
+                } else if canExport {
+                    formatAction
                 }
             }
             ZStack(alignment: .topLeading) {
                 if live {
                     ScrollView {
                         Text(model.preview.isEmpty ? (model.status == .writing ? "Writing…" : "Listening…") : model.preview)
-                            .font(.system(size: 21))
+                            .font(.title3)
                             .lineSpacing(5)
                             .foregroundStyle(model.preview.isEmpty ? Theme.text3 : Theme.text2)
                             .frame(maxWidth: .infinity, alignment: .leading)
@@ -342,16 +359,24 @@ struct TranscriptCard: View {
                     }
                     .defaultScrollAnchor(.bottom)
                 } else {
-                    if model.text.isEmpty {
-                        Text("What you say shows up here. Edit it, and Silas learns your spelling.")
-                            .font(.system(size: 21))
-                            .foregroundStyle(Theme.text3)
-                            .padding(.top, 8)
-                            .padding(.leading, 5)
-                            .allowsHitTesting(false)
+                    if model.text.isEmpty && !editing {
+                        VStack(spacing: 12) {
+                            Image(systemName: "waveform")
+                                .font(.largeTitle)
+                                .foregroundStyle(Theme.gold)
+                                .accessibilityHidden(true)
+                            Text("Speak or type")
+                                .font(.system(.title2, design: .serif, weight: .semibold))
+                            Text("Edit a word to teach Silas your spelling.")
+                                .font(.body)
+                                .foregroundStyle(Theme.text2)
+                        }
+                        .multilineTextAlignment(.center)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                        .allowsHitTesting(false)
                     }
                     TextEditor(text: $model.text)
-                        .font(.system(size: 21))
+                        .font(.title3)
                         .lineSpacing(5)
                         .scrollContentBackground(.hidden)
                         .focused($editing)
@@ -360,27 +385,72 @@ struct TranscriptCard: View {
             }
             .frame(maxHeight: .infinity)
 
-            ViewThatFits(in: .horizontal) {
-                HStack(spacing: 10) {
+            if canExport {
+                Divider()
+                HStack(spacing: 12) {
                     copyButton
-                    shareButton
                     Spacer(minLength: 0)
-                    obsidianButton
-                }
-                VStack(alignment: .leading, spacing: 10) {
-                    HStack(spacing: 10) {
-                        copyButton
-                        shareButton
-                    }
+                    shareButton
                     obsidianButton
                 }
             }
-            .disabled(live || model.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
         }
         .padding(16)
         .card()
         .onChange(of: editing) { _, now in
+            focusChanged(now)
             if !now { model.commitEdit() }
+        }
+        .onChange(of: model.selectedID) { preview = nil }
+        .onChange(of: model.text) {
+            preview = nil
+        }
+        .onChange(of: live) { if live { preview = nil } }
+        .sheet(item: $preview) { edit in
+            NavigationStack {
+                ScrollView {
+                    Text(edit.result)
+                        .font(.title3)
+                        .lineSpacing(5)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding()
+                        .accessibilityIdentifier("silas.formatted")
+                }
+                .background(Theme.bg)
+                .navigationTitle("Spoken punctuation")
+                .navigationBarTitleDisplayMode(.inline)
+                .toolbar {
+                    ToolbarItem(placement: .cancellationAction) {
+                        Button("Cancel") { preview = nil }
+                    }
+                    ToolbarItem(placement: .confirmationAction) {
+                        Button("Apply") {
+                            model.applyFormatting(edit)
+                            preview = nil
+                        }
+                        .accessibilityIdentifier("silas.apply")
+                    }
+                }
+            }
+            .presentationDetents([.medium, .large])
+            .tint(Theme.gold)
+        }
+    }
+
+    @ViewBuilder private var formatAction: some View {
+        if let undo = model.formatUndo, undo.matches(id: model.selectedID, text: model.text) {
+            Button {
+                model.undoFormatting()
+            } label: {
+                Label("Undo", systemImage: "arrow.uturn.backward")
+            }
+            .accessibilityIdentifier("silas.undo")
+        } else if let id = model.selectedID, let edit = SpokenFormatting(id: id, text: model.text) {
+            Button { preview = edit } label: {
+                Label("Format", systemImage: "textformat")
+            }
+            .accessibilityIdentifier("silas.format")
+            .accessibilityHint("Preview spoken punctuation and line breaks.")
         }
     }
 
@@ -390,14 +460,15 @@ struct TranscriptCard: View {
         } label: {
             Label("Copy", systemImage: "doc.on.doc")
         }
-        .buttonStyle(SecondaryButton())
+        .buttonStyle(PrimaryButton())
     }
 
     private var shareButton: some View {
         ShareLink(item: model.text) {
             Label("Share", systemImage: "square.and.arrow.up")
         }
-        .buttonStyle(SecondaryButton())
+        .labelStyle(.iconOnly)
+        .frame(width: 44, height: 44)
         .simultaneousGesture(TapGesture().onEnded { model.commitEdit() })
     }
 
@@ -411,7 +482,8 @@ struct TranscriptCard: View {
         } label: {
             Label("Save to Obsidian", systemImage: "square.and.arrow.down")
         }
-        .buttonStyle(PrimaryButton())
+        .labelStyle(.iconOnly)
+        .frame(width: 44, height: 44)
     }
 }
 
