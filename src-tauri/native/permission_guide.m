@@ -574,8 +574,15 @@ static void tickGuide(void) {
     }
 }
 
+// Finish the guide command before the host opens the next pane. Otherwise
+// a queued show or a cold-launch retry can take the user back to keyboard access.
+static void runGuideCommand(dispatch_block_t command) {
+    if (NSThread.isMainThread) command();
+    else dispatch_sync(dispatch_get_main_queue(), command);
+}
+
 void silas_permission_guide_show(void) {
-    dispatch_async(dispatch_get_main_queue(), ^{
+    runGuideCommand(^{
         openAccessibilityPaneWithRetry();
         NSURL *bundleURL = NSBundle.mainBundle.bundleURL;
         if (!bundleURL.isFileURL || ![bundleURL.pathExtension.lowercaseString isEqualToString:@"app"]) {
@@ -605,7 +612,7 @@ void silas_permission_guide_show(void) {
 }
 
 void silas_permission_guide_close(void) {
-    dispatch_async(dispatch_get_main_queue(), ^{
+    runGuideCommand(^{
         closeGuideOnMain();
     });
 }

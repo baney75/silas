@@ -76,8 +76,8 @@ channel later in Settings › Updates.
 
 1. Silas opens a short setup. The speech model (485 MB) starts downloading right away.
 2. On macOS, click **Allow** for **Microphone**, then **Open Settings** beside **Keyboard control**.
-   Drag Silas from the guide into the list and turn it on. On macOS 27.3 or later, use **Add**
-   in Settings to choose Silas and review which apps it can control.
+   Before macOS 27.3, drag Silas from the guide into the list and turn it on. On macOS 27.3
+   or later, use **Add** in Settings to choose Silas and review which apps it can control.
    Silas moves on by itself once both are on. Windows asks for nothing. On Linux the installer
    already granted keyboard access; if setup says it can't see your key, log out and back in once.
 3. Try it in the practice box. When you see **Ready**, hold the key, say a sentence and let go.

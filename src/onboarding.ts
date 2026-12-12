@@ -166,7 +166,7 @@ export function mountOnboarding(root: HTMLElement, onDone: () => void, opts: { s
     const slow = requested && Date.now() - asked[kind] > 9000;
     const hint =
       kind === "accessibility"
-        ? "Use the guide to drag Silas or choose it in Settings."
+        ? "Follow the guide to add Silas in Settings."
         : "Click Allow in the macOS prompt. If no prompt appears, turn on Silas in the Microphone list that opened.";
     const label = kind === "accessibility" || state === "denied" ? "Open Settings" : "Allow";
     return h(

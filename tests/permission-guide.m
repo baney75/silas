@@ -51,6 +51,12 @@ int main(void) {
         };
         assert(analyzeWindows(windows, 2, 123).has_blocking_sheet_or_prompt);
         assert(!analyzeWindows(windows + 1, 1, 123).has_blocking_sheet_or_prompt);
+        // A switch to microphone must cancel the outstanding cold-launch
+        // retries before its own pane opens, even on the main thread.
+        NSUInteger pending = gSettingsRequest;
+        gTimer = [NSTimer timerWithTimeInterval:5 repeats:NO block:^(NSTimer *t) { (void)t; }];
+        silas_permission_guide_close();
+        assert(gSettingsRequest != pending && gTimer == nil);
         puts("Mac guide: pane names, file URL, fallback, fit, placement and prompt passed");
     }
 }
