@@ -132,6 +132,7 @@ final class SilasUITests: XCTestCase {
         if prior.isEmpty { field.typeText(sample) }
         keep(prefix + "editing")
         done.tap()
+        XCTAssertTrue(keyboard.waitForNonExistence(timeout: 5))
         let format = app.buttons["silas.format"]
         XCTAssertTrue(format.waitForExistence(timeout: 5))
         format.tap()
@@ -139,12 +140,20 @@ final class SilasUITests: XCTestCase {
         let result = element(app, "silas.formatted")
         XCTAssertTrue(result.waitForExistence(timeout: 5))
         XCTAssertEqual(result.label, formatted)
+        XCTAssertEqual(element(app, "silas.original").label, sample)
         keep(prefix + "preview")
         app.buttons["Cancel"].tap()
         XCTAssertTrue(waitFor(field, toRead: sample))
         format.tap()
         app.buttons["silas.apply"].tap()
         XCTAssertTrue(waitFor(field, toRead: formatted))
+        if prefix == "short-" {
+            // Three title3 lines, spacing and text container insets.
+            XCTAssertGreaterThanOrEqual(field.frame.height, 104)
+            for name in ["silas.undo", "Copy", "Share", "Save to Obsidian"] {
+                XCTAssertTrue(app.buttons[name].isHittable, name)
+            }
+        }
         keep(prefix + "formatted")
         app.buttons["silas.undo"].tap()
         XCTAssertTrue(waitFor(field, toRead: sample))

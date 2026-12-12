@@ -374,17 +374,30 @@ struct TranscriptCard: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: compact ? 4 : 12) {
-            HStack {
-                Text(model.status == .listening ? "LIVE" : "TRANSCRIPT")
-                    .foregroundStyle(model.status == .listening ? Theme.goldHi : Theme.text3)
-                    .sectionLabel()
-                Spacer()
-                if editing {
-                    Button("Done") { editing = false }
-                        .frame(minHeight: 44)
-                        .accessibilityIdentifier("silas.done")
-                } else if canExport {
-                    formatAction.dynamicTypeSize(...DynamicTypeSize.xxxLarge)
+            if compact && canExport {
+                // One toolbar leaves room for a complete paragraph in a short window.
+                HStack(spacing: 8) {
+                    formatAction
+                    Spacer(minLength: 0)
+                    copyButton
+                    shareButton
+                    obsidianButton
+                }
+                .labelStyle(.iconOnly)
+                .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
+            } else {
+                HStack {
+                    Text(model.status == .listening ? "LIVE" : "TRANSCRIPT")
+                        .foregroundStyle(model.status == .listening ? Theme.goldHi : Theme.text3)
+                        .sectionLabel()
+                    Spacer()
+                    if editing {
+                        Button("Done") { editing = false }
+                            .frame(minHeight: 44)
+                            .accessibilityIdentifier("silas.done")
+                    } else if canExport {
+                        formatAction.dynamicTypeSize(...DynamicTypeSize.xxxLarge)
+                    }
                 }
             }
             ZStack(alignment: .topLeading) {
@@ -436,7 +449,7 @@ struct TranscriptCard: View {
             }
             .frame(maxHeight: .infinity)
 
-            if canExport {
+            if canExport && !compact {
                 Divider()
                 HStack(spacing: 12) {
                     copyButton
@@ -461,12 +474,20 @@ struct TranscriptCard: View {
         .sheet(item: $preview) { edit in
             NavigationStack {
                 ScrollView {
-                    Text(edit.result)
-                        .font(.title3)
-                        .lineSpacing(5)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .padding()
-                        .accessibilityIdentifier("silas.formatted")
+                    VStack(alignment: .leading, spacing: 12) {
+                        Text("Preview").font(.headline).foregroundStyle(Theme.goldInk)
+                        Text(edit.result)
+                            .accessibilityIdentifier("silas.formatted")
+                        Divider().padding(.vertical, 4)
+                        Text("Original").font(.headline).foregroundStyle(Theme.text2)
+                        Text(edit.source)
+                            .foregroundStyle(Theme.text2)
+                            .accessibilityIdentifier("silas.original")
+                    }
+                    .font(.title3)
+                    .lineSpacing(5)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding()
                 }
                 .background(Theme.bg)
                 .navigationTitle("Spoken punctuation")
@@ -494,12 +515,12 @@ struct TranscriptCard: View {
             Button {
                 model.undoFormatting()
             } label: {
-                Label("Undo", systemImage: "arrow.uturn.backward").frame(minHeight: 44)
+                Label("Undo", systemImage: "arrow.uturn.backward").frame(minWidth: 44, minHeight: 44)
             }
             .accessibilityIdentifier("silas.undo")
         } else if let id = model.selectedID, let edit = SpokenFormatting(id: id, text: model.text) {
             Button { preview = edit } label: {
-                Label("Format", systemImage: "textformat").frame(minHeight: 44)
+                Label("Format", systemImage: "textformat").frame(minWidth: 44, minHeight: 44)
             }
             .accessibilityIdentifier("silas.format")
             .accessibilityHint("Preview spoken punctuation and line breaks.")

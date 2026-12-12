@@ -52,15 +52,18 @@ struct DictionaryView: View {
 
             Section {
                 fields {
-                    TextField("heard", text: $newFrom)
+                    TextField("heard", text: $newFrom, prompt: Text("heard").foregroundColor(Theme.text2))
+                        .textFieldStyle(.roundedBorder)
                         .textInputAutocapitalization(.never)
                         .autocorrectionDisabled()
                     Image(systemName: typeSize.isAccessibilitySize ? "arrow.down" : "arrow.right").foregroundStyle(Theme.text3)
-                    TextField("write", text: $newTo)
+                    TextField("write", text: $newTo, prompt: Text("write").foregroundColor(Theme.text2))
+                        .textFieldStyle(.roundedBorder)
                         .textInputAutocapitalization(.never)
                         .autocorrectionDisabled()
                         .onSubmit(addCorrection)
                     Button("Add", action: addCorrection)
+                        .buttonStyle(.borderedProminent)
                         .disabled(newFrom.isEmpty || newTo.isEmpty)
                 }
                 ForEach(dict.corrections, id: \.from) { c in
@@ -83,11 +86,14 @@ struct DictionaryView: View {
 
             Section {
                 fields {
-                    TextField("Word or name", text: $newTerm)
+                    TextField("Word or name", text: $newTerm, prompt: Text("Word or name").foregroundColor(Theme.text2))
+                        .textFieldStyle(.roundedBorder)
                         .textInputAutocapitalization(.never)
                         .autocorrectionDisabled()
                         .onSubmit(addTerm)
-                    Button("Add", action: addTerm).disabled(newTerm.isEmpty)
+                    Button("Add", action: addTerm)
+                        .buttonStyle(.borderedProminent)
+                        .disabled(newTerm.isEmpty)
                 }
                 ForEach(dict.terms, id: \.text) { t in
                     Text(t.text)
@@ -102,11 +108,14 @@ struct DictionaryView: View {
 
             Section {
                 fields {
-                    TextField("A filler to drop", text: $newFiller)
+                    TextField("A filler to drop", text: $newFiller, prompt: Text("A filler to drop").foregroundColor(Theme.text2))
+                        .textFieldStyle(.roundedBorder)
                         .textInputAutocapitalization(.never)
                         .autocorrectionDisabled()
                         .onSubmit(addFiller)
-                    Button("Add", action: addFiller).disabled(newFiller.isEmpty)
+                    Button("Add", action: addFiller)
+                        .buttonStyle(.borderedProminent)
+                        .disabled(newFiller.isEmpty)
                 }
                 ForEach(dict.fillers, id: \.self) { f in
                     Text(f)
