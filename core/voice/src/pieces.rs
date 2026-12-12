@@ -406,10 +406,8 @@ impl Cutter {
 }
 
 /// A soft last word can be quieter than the fixed ceiling but louder than the preceding pause.
-fn quiet_after(pause: &[f32], tail: &[f32]) -> bool {
-    let quiet = (rms(pause).max(0.0005) * 3.0).min(SILENCE_RMS);
-    tail.chunks((RATE as f32 * FRAME_SECONDS) as usize)
-        .all(|f| rms(f) < quiet)
+fn silence_threshold(pause: &[f32]) -> f32 {
+    (rms(pause).max(0.0005) * 3.0).min(SILENCE_RMS)
 }
 
 /// A guess ends inside a pause. Reuse it only if nothing stands out after that pause.
@@ -417,17 +415,33 @@ pub fn guess_ends_it(done: &Done, rest: &[f32]) -> bool {
     done.guess.as_ref().is_some_and(|g| {
         let end = g.samples.min(rest.len());
         let pause = (GUESS_PAUSE_SECONDS * RATE as f32) as usize;
+        let quiet = silence_threshold(&rest[end.saturating_sub(pause)..end]);
         g.from == done.raw_samples
-            && quiet_after(&rest[end.saturating_sub(pause)..end], &rest[end..])
+            && rest[end..]
+                .chunks((RATE as f32 * FRAME_SECONDS) as usize)
+                .all(|f| rms(f) < quiet)
     })
 }
 
-/// Cuts leave the rest starting inside the pause. Measure the room there, before any
-/// trailing zero padding, and still check for ordinary speech in those first frames.
+/// A cut can land in soft speech. Use the quietest full pause heard so far to judge
+/// later frames. Trailing zero padding never supplies the room reference.
 fn only_pause_after_cut(rest: &[f32]) -> bool {
-    let n = (GUESS_PAUSE_SECONDS * RATE as f32) as usize;
-    let (pause, tail) = rest.split_at(n.min(rest.len()));
-    is_silence(pause) && quiet_after(pause, tail)
+    let Some(last) = rest.iter().rposition(|&s| s != 0.0) else { return true };
+    let frame = (RATE as f32 * FRAME_SECONDS) as usize;
+    const FRAMES: usize = (GUESS_PAUSE_SECONDS / FRAME_SECONDS) as usize;
+    let mut window = [0.0; FRAMES];
+    let mut quiet = SILENCE_RMS;
+    for (i, samples) in rest.chunks(frame).take(last / frame + 1).enumerate() {
+        let level = rms(samples);
+        if level >= quiet {
+            return false;
+        }
+        window[i % FRAMES] = level;
+        if i + 1 >= FRAMES {
+            quiet = quiet.min(silence_threshold(&window));
+        }
+    }
+    true
 }
 
 /// The whole dictation's text: what the pieces got through, then `rest`, the audio after them. If a guess covers the
@@ -894,6 +908,33 @@ mod tests {
         })
         .unwrap();
         assert_eq!(text, format!("{prefix} Yes, thanks."));
+    }
+
+    fn check_quieter_pause(prefix: Vec<f32>, guesses: usize) {
+        let ending = [pause(0.7), tone(0.4, 0.0028), pause(0.3)].concat();
+        let audio = [prefix, ending.clone()].concat();
+        let (cutter, _) = run(&audio);
+        assert_eq!((cutter.done.pieces, cutter.done.guesses), (1, guesses));
+        let mut rest = audio[cutter.done.raw_samples..].to_vec();
+        assert!(rest.ends_with(&ending));
+        pad_quiet(&mut rest);
+        let prefix = cutter.done.text.clone();
+        let text = transcript(cutter.done, &rest, |input| {
+            assert_eq!(input, rest);
+            Ok("Thanks.".into())
+        })
+        .unwrap();
+        assert_eq!(text, format!("{prefix} Thanks."));
+    }
+
+    #[test]
+    fn a_quieter_pause_after_soft_speech_overlapping_a_guess() {
+        check_quieter_pause([speech(7.0), pause(0.06), tone(0.18, 0.0028)].concat(), 1);
+    }
+
+    #[test]
+    fn a_quieter_pause_after_a_cut_inside_soft_speech() {
+        check_quieter_pause([speech(11.0), tone(0.5, 0.0028)].concat(), 0);
     }
 
     #[test]
