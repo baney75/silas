@@ -56,7 +56,8 @@ export function mountHome(root: HTMLElement, go: Navigate): () => void {
   function drawHero() {
     const s = store.state;
     const state = dictationStatus(s);
-    const key = JSON.stringify([state, s.platform, s.detail, s.permissions.microphone, hotkeyLabel(), store.settings.tapToToggle]);
+    const key = JSON.stringify([state, s.platform, s.detail, state === "needs_mic" && s.permissions.microphone,
+      state === "ready" && hotkeyLabel(), state === "ready" && store.settings.tapToToggle]);
     if (key === lastHero) return;
     lastHero = key;
     if (state === "ready") {
@@ -82,6 +83,7 @@ export function mountHome(root: HTMLElement, go: Navigate): () => void {
       );
       return;
     }
+    const error = s.status === "error" && s.detail ? h("p", { class: "banner-note" }, s.detail) : null;
     clear(
       hero,
       state === "needs_model"
@@ -105,6 +107,7 @@ export function mountHome(root: HTMLElement, go: Navigate): () => void {
                 // on keeps that build's signature, so only clearing the entry fixes it.
                 ...(s.platform === "macos"
                   ? [
+                      error,
                       "Follow the guide in Settings so Silas can recognize your shortcut and type for you.",
                       h("p", { class: "banner-note" }, "Already enabled? Reset permission removes the old entry and restarts Silas."),
                     ]
@@ -123,9 +126,10 @@ export function mountHome(root: HTMLElement, go: Navigate): () => void {
               "div",
               { class: "banner" },
               icon("mic", 20),
-              s.permissions.microphone === "denied"
-                ? h("div", null, h("strong", null, "Allow microphone access"), " Allow it in Privacy & Security, Microphone.")
-                : h("div", null, h("strong", null, "Allow microphone access"), " Choose Allow when macOS asks to use the microphone."),
+              h("div", null, h("strong", null, "Allow microphone access"), error,
+                s.permissions.microphone === "denied"
+                  ? "In Privacy & Security, open Microphone and turn on Silas."
+                  : "Choose Allow when macOS asks to use the microphone."),
               // Unknown asks once (PermissionGate); denied, or a second click, opens Settings.
               h(
                 "button",

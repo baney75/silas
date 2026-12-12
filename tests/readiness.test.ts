@@ -16,9 +16,11 @@ test("only offer a shortcut that can work", () => {
     for (const platform of ["windows", "linux"] as const) {
       expect(dictationStatus({ ...ready, platform, permissions })).toBe(permission === "denied" ? "needs_key" : "ready");
     }
-    for (const status of ["recording", "loading", "typing", "transcribing", "error", "needs_model"] as const) {
+    for (const status of ["recording", "loading", "typing", "transcribing", "needs_model"] as const) {
       expect(dictationStatus({ ...ready, permissions, status })).toBe(status);
     }
   }
+  expect(dictationStatus({ ...ready, status: "error" })).toBe("error");
+  expect(dictationStatus({ ...ready, status: "error", permissions: { ...ready.permissions, microphone: "denied" } })).toBe("needs_mic");
   expect(dictationStatus({ ...ready, status: "error", detail: "Silas can't hear your key" })).toBe("needs_key");
 });

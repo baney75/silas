@@ -89,8 +89,17 @@ export function notify(topic: Topic) {
 export const HISTORY_LIMIT = 200;
 
 let latestRequest = 0;
+let statusRevision = 0;
+
+export function applyEngineStatus(status: Status, detail: string | null) {
+  statusRevision++;
+  store.state = { ...store.state, status, detail };
+  notify("state");
+}
+
 export async function refreshState() {
   const request = ++latestRequest;
+  const revision = statusRevision;
   const before = store.state;
   const next = await api.getState();
   // A focus refresh can pass an earlier permission poll. A native status event can
@@ -99,7 +108,7 @@ export async function refreshState() {
   const current = store.state;
   store.state = {
     ...next,
-    ...(before.status !== current.status || before.detail !== current.detail ? { status: current.status, detail: current.detail } : {}),
+    ...(revision !== statusRevision ? { status: current.status, detail: current.detail } : {}),
     ...(before.app !== current.app ? { app: current.app } : {}),
   };
   notify("state");
@@ -175,13 +184,13 @@ export async function updateSettings(patch: Partial<Settings>) {
 type DisplayStatus = Status | "needs_key" | "needs_mic";
 
 export function dictationStatus(s: Pick<AppState, "status" | "platform" | "permissions" | "model" | "detail">): DisplayStatus {
-  if (s.status === "error") return s.detail?.includes("can't hear your key") ? "needs_key" : "error";
-  if (s.status !== "ready") return s.status;
-  if (!s.model) return "needs_model";
+  if (s.status !== "ready" && s.status !== "error") return s.status;
+  if (s.status === "ready" && !s.model) return "needs_model";
+  if (s.status === "error" && s.detail?.includes("can't hear your key")) return "needs_key";
   const mac = s.platform === "macos";
   if (s.permissions.accessibility === "denied" || (mac && s.permissions.accessibility !== "granted")) return "needs_key";
   if (mac && s.permissions.microphone !== "granted") return "needs_mic";
-  return "ready";
+  return s.status;
 }
 
 export const statusText: Record<DisplayStatus, string> = {

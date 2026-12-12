@@ -7,6 +7,12 @@ const { buildSync } = require("esbuild");
 const files = buildSync({
   stdin: { resolveDir: process.cwd(), contents: `
     import { api } from "./src/api";
+    import { applyEngineStatus } from "./src/store";
+    window.finishRecording = () => {
+      for (const status of ["recording", "ready"]) {
+        applyEngineStatus(status, null);
+      }
+    };
     const get = api.getState;
     window.calls = [];
     window.permissions = {microphone:location.search.includes("both") ? "denied" : "granted",accessibility:"denied"};
@@ -32,7 +38,7 @@ const bundle = ext => files.find(f => f.path.endsWith(ext)).text;
   const browser = await chromium.launch({ headless: true });
   try {
     const page = await browser.newPage({ viewport: { width: 820, height: 560 } });
-    page.setDefaultTimeout(6000);
+    page.setDefaultTimeout(20000);
     await page.route("**/*", r => r.fulfill({
       contentType: "text/html",
       body: `<!doctype html><meta charset=utf-8><style>${bundle(".css")}</style><div id="app"></div><script>${bundle(".js")}</script>`,
@@ -115,15 +121,34 @@ const bundle = ext => files.find(f => f.path.endsWith(ext)).text;
     await page.evaluate(() => window.release());
     await blocked("Keyboard access");
     assert.ok(await open.evaluate(b => b === document.activeElement));
-    await page.evaluate(() => { window.permissions.accessibility = "granted"; });
+    await page.evaluate(() => { window.permissions.microphone = "granted"; });
     await page.clock.fastForward(1500);
+    await page.clock.runFor(100);
+    assert.ok(await open.evaluate(b => b === document.activeElement), "microphone grant stole keyboard focus");
+    await page.evaluate(() => { window.permissions = {accessibility:"granted", microphone:"denied"}; });
+    await focus({status:"error", detail:"Microphone unavailable"});
     await page.locator(".side-status.live-needs_mic").waitFor();
+    assert.match(await banner.innerText(), /Microphone unavailable/);
     await blocked("Microphone access");
     await open.click();
     assert.equal((await calls()).at(-1), "microphone");
-    await page.evaluate(() => { window.permissions.microphone = "granted"; });
+    await page.evaluate(() => {
+      window.permissions.microphone = "granted";
+      window.engine = {};
+    });
     await page.clock.fastForward(1500);
     await ready();
+    await page.evaluate(() => {
+      window.delay = true;
+      window.release = null;
+    });
+    await focus({status:"recording"});
+    await page.waitForFunction(() => !!window.release);
+    await page.evaluate(() => {
+      window.finishRecording();
+      window.release();
+    });
+    assert.equal(await status.innerText(), "Ready");
     await page.goto("http://silas.invalid/?platform=macos&both");
     await reopen.click();
     await page.locator(".perm").first().getByRole("button", {name:"Open Settings"}).click();

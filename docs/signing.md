@@ -261,7 +261,7 @@ requirement one time. Every guard above refuses that change by design, so plan i
    `curl -fsSL https://raw.githubusercontent.com/baney75/silas/main/install.sh | SILAS_ALLOW_NEW_SIGNATURE=1 sh`
    or the DMG.
 3. Put this in the release notes, once: "This update uses a new Apple signing certificate.
-   Allow Silas in Accessibility one more time when asked." If Silas then shows "can't hear your
-   key", Reset permission clears the old row and asks.
+   Allow Silas in Accessibility one more time when asked." If Home then shows "Allow keyboard
+   access", Reset permission clears the old row and asks.
 4. Signed nightlies fail the requirement check until this release moves the pin. After it,
    grants persist across stable and nightly updates.

@@ -19,6 +19,7 @@ import {
   refreshSync,
   setDict,
   setSync,
+  applyEngineStatus,
   dictationStatus,
   statusText,
   store,
@@ -86,8 +87,7 @@ export function modelProgress(p: ModelProgress) {
 function wireEvents() {
   void on("status", ({ status, detail }) => {
     const was = store.state.status;
-    store.state = { ...store.state, status, detail };
-    notify("state");
+    applyEngineStatus(status, detail);
     if (status === "ready" && !store.state.model) void refreshState();
     if (status === "ready" && was === "loading") void refreshModels();
   });
