@@ -58,6 +58,7 @@ async function check(page) {
   const practice = page.getByLabel("Practice area");
   await practice.fill("Keep my words.");
   await button("Retry download").waitFor();
+  assert.doesNotMatch(await page.locator(".onb-card").innerText(), /Preparing dictation|while Silas sets up/);
   await page.evaluate(() => {
     sim.field = document.querySelector(".try-area");
     sim.model = sim.store.models.find(m => m.recommended).id;
@@ -82,6 +83,7 @@ async function check(page) {
     sim.api.listModels = async () => (await list()).map(m =>
       m.id === sim.chosen ? { ...m, installed: true, active: true } : { ...m, active: false });
   });
+  assert.doesNotMatch(await page.locator(".onb-card").innerText(), /Preparing dictation|while Silas sets up/);
   await button("Retry loading").click();
   await page.waitForFunction(() => sim.loads === 2);
   assert.ok(await page.evaluate(() => sim.selection.id === sim.chosen && !sim.selection.auto));
@@ -97,6 +99,8 @@ async function check(page) {
   await target.getByRole("button", { name: /Teach a fix/ }).click();
   const editor = page.getByLabel("Corrected text");
   assert.equal(await editor.inputValue(), text);
+  // Let the History editor finish placing its caret on the next frame.
+  await editor.evaluate(() => new Promise(resolve => requestAnimationFrame(resolve)));
   await editor.fill("Silas learned a word.");
   await page.evaluate(() => {
     sim.store.history.unshift({ ...sim.store.history[0], id: "new", text: "Incoming" });
@@ -111,6 +115,8 @@ async function check(page) {
   await page.locator(".nav-item").first().click();
   assert.ok(await page.locator(".recent-item").nth(2).getByRole("button").isDisabled());
   await page.locator(".recent-item").first().getByRole("button").click();
+  // Let the History editor finish placing its caret on the next frame.
+  await editor.evaluate(() => new Promise(resolve => requestAnimationFrame(resolve)));
   await editor.fill("A second draft");
   assert.ok(await page.locator(".entry").nth(2).locator(".teach").isDisabled());
   await page.evaluate(() => sim.finish());
