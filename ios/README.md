@@ -41,6 +41,10 @@ one capital, or tap twice quickly to lock it. Tap **123** for numbers and
 button to see the voice controls alone. In a short window, tap **ABC** to type
 and **Voice** to get back to dictation.
 
+Tap Space to insert a space. Drag left or right on it to move the cursor.
+With VoiceOver, swipe up or down on Space to move a character, or double tap
+to type a space. Return follows the field's action, such as Search or Send.
+
 Silas records through the app. To dictate, follow these steps.
 
 1. Switch to the Silas keyboard and tap **Open Silas**. If the host allows
