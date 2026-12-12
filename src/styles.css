@@ -2167,6 +2167,21 @@ button {
   background: var(--gold);
 }
 
+.model-recovery {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 6px 10px;
+  font-size: 13px;
+}
+.model-recovery svg {
+  color: var(--red);
+}
+.onb-card:has(.model-recovery) + .onb-foot {
+  min-height: 8px;
+  gap: 0;
+}
 .onb-bg {
   font-size: 12px;
   color: var(--text-2);
@@ -2292,6 +2307,10 @@ button {
   .onb {
     gap: 12px;
     padding-bottom: 12px;
+  }
+  .onb-card .model-recovery,
+  .onb-card[data-step] .model-recovery + .onb-nav {
+    margin-top: 8px !important;
   }
   .onb-card[data-step="welcome"] + .onb-foot {
     margin-top: 8px;

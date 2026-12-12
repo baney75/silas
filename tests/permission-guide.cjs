@@ -21,7 +21,8 @@ const files = buildSync({
     };
     if (location.search.includes("onboarding")) {
       api.waitDevicePick = async () => {};
-      api.downloadModel = async () => { throw Error("Offline"); };
+      window.downloads = 0;
+      api.downloadModel = async () => { window.downloads++; throw Error("Offline"); };
     }
     const get = api.getState;
     window.calls = [];
@@ -253,8 +254,16 @@ const bundle = ext => files.find(f => f.path.endsWith(ext)).text;
       await button("Get started").click();
       await shot("permissions", width);
       assert.equal(await page.locator(".toast-error").count(), 0, "keep recovery inline, clear of the controls");
-      assert.match(await page.locator(".onb-foot").innerText(), /voice model download failed.*retry.*Try it/i);
-      assert.equal(await page.locator(".onb-bg").getAttribute("title"), "Offline");
+      await page.evaluate(() => window.update({status:"error",model:"installed",detail:"Audio input unavailable"}));
+      assert.doesNotMatch(await page.locator(".onb").innerText(), /retry/i);
+      await page.evaluate(() => window.update({status:"needs_model",model:null}));
+      const retryModel = button("Retry download");
+      assert.equal(await retryModel.count(), 1);
+      assert.match(await page.locator(".onb-card").innerText(), /voice model.*download/i);
+      await retryModel.click();
+      await retryModel.waitFor();
+      assert.equal(await page.evaluate(() => window.downloads), 2);
+      assert.equal(await page.locator(".model-recovery").getAttribute("title"), "Offline");
       await reopen.click();
       await page.clock.fastForward(11000);
       await reset.waitFor();

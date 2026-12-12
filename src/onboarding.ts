@@ -95,25 +95,37 @@ export function mountOnboarding(root: HTMLElement, onDone: () => void, opts: { s
       drawBg();
     }
   }
+  const recoveryText = h("span", { role: "status" });
+  const retryModel = h("button", {
+    type: "button", class: "btn btn-ghost btn-sm",
+    onclick: () => void prepareModel(true),
+  });
+  const recovery = h("div", { class: "model-recovery" }, icon("x", 16), recoveryText, retryModel);
   let updatePractice: (() => void) | null = null;
   function drawBg() {
-    bg.title = downloadFailure;
     if (updatePractice) {
       updatePractice();
       return clear(bg);
     }
     const m = setupModel();
-    if (!m) return clear(bg);
+    if (!m) {
+      recovery.remove();
+      return clear(bg);
+    }
     const p = store.progress[m.id];
     const pct = p && p.total > 0 ? Math.round((p.downloaded / p.total) * 100) : null;
     let text = "";
     if (p && p.stage === "downloading") text = pct === null ? "Getting the voice model…" : `Getting the voice model · ${pct}%`;
     else if (p && (p.stage === "unpacking" || p.stage === "loading")) text = "Setting up the voice model…";
     else if (store.state.status === "ready") text = "Voice model ready";
-    else if (!preparing && !repair && (store.state.status === "needs_model" || store.state.status === "error")) {
-      text = downloadFailure && !m.installed
-        ? "Voice model download failed. Retry on the Try it screen."
-        : "Voice model setup paused. Retry on the Try it screen.";
+    const status = practiceStatus(store.state, m.installed, preparing, p);
+    if (!repair && status.retry && steps[index] !== "model") {
+      recoveryText.textContent = status.text;
+      retryModel.textContent = status.retry;
+      recovery.title = downloadFailure;
+      if (!recovery.isConnected) card.querySelector(".onb-nav")?.before(recovery);
+    } else {
+      recovery.remove();
     }
     const ready = store.state.status === "ready";
     bg.className = `onb-bg${ready ? " ok" : ""}`;
@@ -197,7 +209,7 @@ export function mountOnboarding(root: HTMLElement, onDone: () => void, opts: { s
           ? h(
               "p",
               { class: "perm-fix" },
-              "Already on? Clear the old Silas entry. ",
+              "Reset removes the entry and restarts Silas. ",
               h(
                 "button",
                 {

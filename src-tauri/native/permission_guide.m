@@ -525,7 +525,7 @@ static NSView *guideContent(NSURL *bundleURL, NSOperatingSystemVersion version) 
         : @"Drag Silas into the list or use Add (+).\nTurn on Silas for keyboard access.";
     gFallbackLabel = [NSTextField wrappingLabelWithString:help];
     gFallbackLabel.frame = NSMakeRect(14.0, size.height - 72.0, size.width - 28.0, 36.0);
-    gFallbackLabel.font = [NSFont systemFontOfSize:13.0];
+    gFallbackLabel.font = [NSFont systemFontOfSize:12.5];
     gFallbackLabel.textColor = NSColor.labelColor;
     [bg addSubview:gFallbackLabel];
     return bg;
@@ -553,29 +553,38 @@ static void showGranted(void) {
     NSImage *check = [NSImage imageWithSystemSymbolName:@"checkmark.circle.fill" accessibilityDescription:nil];
     NSImageView *success = [NSImageView imageViewWithImage:check];
     success.imageScaling = NSImageScaleProportionallyUpOrDown;
-    success.contentTintColor = NSColor.systemGreenColor;
+    success.contentTintColor = [NSColor colorWithSRGBRed:0.84 green:0.68 blue:0.27 alpha:1];
     success.frame = NSMakeRect(NSMidX(bounds) - 12, NSMidY(bounds), 24, 24);
     [gTitleLabel.superview addSubview:success];
     gDragRow.hidden = YES;
     gFallbackLabel.hidden = YES;
 }
 
-static void tickGuide(void) {
-    CFTimeInterval now = CACurrentMediaTime();
-    BOOL granted = AXIsProcessTrusted();
-    SilasGuideWindowAnalysis analysis = inspectSettingsWindows();
+static NSView *startGuide(NSURL *url, NSOperatingSystemVersion version, BOOL granted, CFTimeInterval now) {
+    NSView *content = guideContent(url, version);
+    gDone = granted;
+    gSawSettings = NO;
+    gUserMoved = NO;
+    gStartedAt = now;
+    gMissingSince = 0;
+    gDoneSince = 0;
+    if (granted) showGranted();
+    return content;
+}
 
-    if (granted) {
-        if (!gDone) {
-            gDone = YES;
-            gDoneSince = now;
-            showGranted();
-            [NSApp activateIgnoringOtherApps:YES];
-        }
-        if (now - gDoneSince >= 1.1) {
-            closeGuideOnMain();
-            return;
-        }
+static void tickGuide(BOOL granted, CFTimeInterval now, SilasGuideWindowAnalysis analysis) {
+    if (gDone && !granted) {
+        closeGuideOnMain();
+        return;
+    }
+    if (granted && !gDone) {
+        gDone = YES;
+        showGranted();
+        [NSApp activateIgnoringOtherApps:YES];
+    }
+    if (gDoneSince && now - gDoneSince >= 1.1) {
+        closeGuideOnMain();
+        return;
     }
 
     if (!analysis.has_settings_frame) {
@@ -614,6 +623,8 @@ static void tickGuide(void) {
     if (!gPanel.isVisible) {
         [gPanel orderFrontRegardless];
     }
+    // Cold Settings launches and blocking sheets must not consume the confirmation.
+    if (gDone && !gDoneSince && gPanel.isVisible) gDoneSince = now;
 }
 
 // Finish the guide command before the host opens the next pane. Otherwise
@@ -630,24 +641,17 @@ void silas_permission_guide_show(void) {
         if (!bundleURL.isFileURL || ![bundleURL.pathExtension.lowercaseString isEqualToString:@"app"]) {
             return;
         }
-        if (AXIsProcessTrusted()) {
-            return;
-        }
+        // A repeated request after a grant can show confirmation without taking focus.
+        BOOL granted = AXIsProcessTrusted();
         NSOperatingSystemVersion version = NSProcessInfo.processInfo.operatingSystemVersion;
         buildPanelIfNeeded(guideSize(version));
-        gPanel.contentView = guideContent(bundleURL, version);
-        gDone = NO;
-        gSawSettings = NO;
-        gUserMoved = NO;
-        gStartedAt = CACurrentMediaTime();
-        gMissingSince = 0;
-        gDoneSince = 0;
+        gPanel.contentView = startGuide(bundleURL, version, granted, CACurrentMediaTime());
         [gTimer invalidate];
         gTimer = [NSTimer scheduledTimerWithTimeInterval:0.25
                                                  repeats:YES
                                                    block:^(NSTimer *t) {
             (void)t;
-            tickGuide();
+            tickGuide(AXIsProcessTrusted(), CACurrentMediaTime(), inspectSettingsWindows());
         }];
         [[NSRunLoop mainRunLoop] addTimer:gTimer forMode:NSRunLoopCommonModes];
     });

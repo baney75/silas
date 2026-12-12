@@ -49,6 +49,47 @@ static void checkIconDrag(void) {
     assert(destination.isFileURL && [destination.path isEqualToString:url.path]);
 }
 
+static void checkGrip(NSView *row) {
+    NSRect bounds = row.bounds;
+    for (NSAppearanceName name in @[NSAppearanceNameAqua, NSAppearanceNameDarkAqua]) {
+        row.appearance = [NSAppearance appearanceNamed:name];
+        NSBitmapImageRep *bitmap = [[NSBitmapImageRep alloc] initWithBitmapDataPlanes:NULL
+            pixelsWide:2*NSWidth(bounds) pixelsHigh:2*NSHeight(bounds) bitsPerSample:8
+            samplesPerPixel:4 hasAlpha:YES isPlanar:NO colorSpaceName:NSCalibratedRGBColorSpace
+            bytesPerRow:0 bitsPerPixel:0];
+        bitmap.size = bounds.size;
+        [row displayRectIgnoringOpacity:bounds inContext:[NSGraphicsContext graphicsContextWithBitmapImageRep:bitmap]];
+        for (NSInteger y = -1; y <= 1; y++) {
+            NSInteger py = 2*(NSMidY(bounds) + 5*y);
+            CGFloat background = [bitmap colorAtX:2*(NSWidth(bounds) - 7) y:py].brightnessComponent;
+            for (NSInteger x = 0; x < 2; x++) {
+                NSInteger px = 2*(NSWidth(bounds) - 19 + 5*x);
+                CGFloat dot = [bitmap colorAtX:px y:py].brightnessComponent;
+                assert(fabs(dot - background) > 0.22);
+            }
+        }
+    }
+}
+
+static void checkAlreadyGranted(void) {
+    NSURL *url = [NSURL fileURLWithPath:@"/Synthetic Apps/Silas.app" isDirectory:YES];
+    NSView *view = startGuide(url, (NSOperatingSystemVersion){27, 2, 0}, YES, 10);
+    assert(view && gDone && gDragRow.hidden && gFallbackLabel.hidden);
+    assert([gTitleLabel.stringValue containsString:@"Keyboard access is on"]);
+    SilasGuideWindowAnalysis missing = {0};
+    tickGuide(YES, 12, missing);
+    assert(gDone && !gDoneSince);
+    gDoneSince = 13;
+    tickGuide(YES, 14, missing);
+    assert(gDone);
+    tickGuide(YES, 14.2, missing);
+    assert(!gDone);
+    view = startGuide(url, (NSOperatingSystemVersion){27, 3, 0}, YES, 15);
+    assert(view && gDone && !gDragRow && gFallbackLabel.hidden);
+    tickGuide(NO, 15.1, missing);
+    assert(!gDone);
+}
+
 static void checkVersion(NSInteger major, NSInteger minor, NSString *name, BOOL expectsDrag) {
     NSURL *url = [NSURL fileURLWithPath:@"/Synthetic Apps/Silas résumé extra long name with spaces beta release.app" isDirectory:YES];
     NSView *content = guideContent(url, (NSOperatingSystemVersion){major, minor, 0});
@@ -70,6 +111,7 @@ static void checkVersion(NSInteger major, NSInteger minor, NSString *name, BOOL 
         assert(fit.height <= label.frame.size.height && fit.width <= label.frame.size.width);
     }
     NSView *rowView = gDragRow;
+    if (expectsDrag) checkGrip(rowView);
     showGranted();
     assert([gTitleLabel.stringValue containsString:@"Keyboard access is on"]);
     assert(gFallbackLabel.hidden && (!rowView || rowView.hidden));
@@ -97,6 +139,7 @@ int main(void) {
         [NSApplication sharedApplication];
         [NSApp setActivationPolicy:NSApplicationActivationPolicyProhibited];
         checkIconDrag();
+        checkAlreadyGranted();
         checkVersion(15, 7, @"Accessibility", YES);
         checkVersion(27, 2, @"Device Control and Data Access", YES);
         checkVersion(27, 3, @"System & App Protection Override", NO);
