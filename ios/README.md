@@ -1,6 +1,6 @@
 # Silas for iPhone and iPad
 
-Silas runs on iOS and iPadOS 17 or later. Hold the button, speak, then let go. Silas writes
+Silas targets iOS and iPadOS 17 or later. Hold the button, speak, then let go. Silas writes
 what you said using your spellings. The Silas Keyboard brings dictation to other apps.
 
 - **Speech:** Parakeet TDT v3 on the device through [FluidAudio](https://github.com/FluidInference/FluidAudio)

@@ -6,7 +6,8 @@ floor=17.0
 
 check_binary() {
     # vtool prints a build version for each architecture in the executable.
-    versions=$(xcrun vtool -show-build "$1" | awk '$1 == "minos" {print $2}')
+    metadata=$(xcrun vtool -show-build "$1")
+    versions=$(printf '%s\n' "$metadata" | awk '$1 == "minos" {print $2}')
     test -n "$versions" || { echo "No minimum OS in $1" >&2; exit 1; }
     for version in $versions; do
         if [ "$version" != "$floor" ]; then
