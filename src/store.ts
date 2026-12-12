@@ -31,6 +31,7 @@ export const store = {
   settings: null as unknown as Settings,
   models: [] as ModelEntry[],
   history: [] as HistoryItem[],
+  savingFixes: new Set<string>(),
   dict: { terms: [], corrections: [], pending: [], fillers: [], snippets: [] } as Dictionary,
   stats: null as Stats | null,
   progress: {} as Record<string, ModelProgress>,

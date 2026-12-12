@@ -9,6 +9,12 @@ const { outputFiles } = buildSync({
     import { api } from "./src/api";
     import { store, notify } from "./src/store";
     const sim = window.sim = { store, notify, downloads: 0, loads: 0, saves: [] };
+    sim.forbidden = [];
+    for (const key of ["typeAgain", "openPermission", "resetAccessibility", "toggleRecording"]) {
+      api[key] = async () => { sim.forbidden.push(key); };
+    }
+    Object.defineProperty(navigator, "clipboard", { get() { sim.forbidden.push("clipboard"); return {}; } });
+    document.execCommand = command => { sim.forbidden.push(command); return false; };
     const save = api.correctHistory;
     api.correctHistory = async (id, text) => {
       sim.saves.push(id);
@@ -27,7 +33,7 @@ const { outputFiles } = buildSync({
         return select(id, auto);
       };
     }
-    import("./src/main");
+    import("./src/main").then(m => sim.progress = m.modelProgress);
   ` },
   bundle: true, write: false, outdir: "bundle", format: "iife",
 });
@@ -41,11 +47,20 @@ async function check(page) {
     body: `<!doctype html><meta charset=utf-8><style>${content(".css")}</style><div id=app></div><script>${content(".js")}</script>`,
   }));
   const button = name => page.getByRole("button", { name });
+  await page.clock.install();
   await page.goto("http://silas.invalid/?onboarding&platform=windows");
   await button("Get started").click();
   const practice = page.getByLabel("Practice area");
   await practice.fill("Keep my words.");
   await button("Retry download").waitFor();
+  await page.evaluate(() => {
+    sim.field = document.querySelector(".try-area");
+    sim.model = sim.store.models.find(m => m.recommended).id;
+    sim.progress({ id: sim.model, stage: "error", downloaded: 0, total: 0 });
+  });
+  await page.clock.fastForward(8100);
+  assert.ok(await page.evaluate(() => !sim.store.progress[sim.model] && sim.field === document.querySelector(".try-area")));
+  assert.equal(await practice.inputValue(), "Keep my words.");
   assert.ok(await button("Skip for now").isVisible());
   assert.ok(await page.locator(".onb-card").evaluate(card => {
     const box = card.getBoundingClientRect();
@@ -57,6 +72,7 @@ async function check(page) {
   assert.deepEqual(await page.evaluate(() => [sim.downloads, sim.loads]), [2, 2]);
   assert.equal(await practice.inputValue(), "Keep my words.");
 
+  assert.deepEqual(await page.evaluate(() => sim.forbidden), []);
   await page.goto("http://silas.invalid/");
   const target = page.locator(".recent-item").nth(1);
   const text = await target.locator("p").innerText();
@@ -74,8 +90,17 @@ async function check(page) {
     for (let i = 0; i < 2; i++) area.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter" }));
   });
   assert.deepEqual(await page.evaluate(() => sim.saves), [id]);
+  // Switch routes and work on B while the first request for A is still pending.
+  await page.locator(".nav-item").first().click();
+  assert.ok(await page.locator(".recent-item").nth(2).getByRole("button").isDisabled());
+  await page.locator(".recent-item").first().getByRole("button").click();
+  await editor.fill("A second draft");
+  assert.ok(await page.locator(".entry").nth(2).locator(".teach").isDisabled());
   await page.evaluate(() => sim.finish());
   await page.locator(".lesson").waitFor();
+  assert.equal(await editor.inputValue(), "A second draft");
+  assert.ok(await page.locator(".entry").nth(2).locator(".teach").isEnabled());
+  assert.deepEqual(await page.evaluate(() => sim.forbidden), []);
   await page.waitForFunction(() => sim.store.dict.corrections[0]?.to === "Silas learned a word");
   await page.locator(".nav-item").first().click();
   assert.equal(await page.locator(".recent-item p").nth(2).innerText(), "Silas learned a word.");

@@ -1,5 +1,5 @@
 import "./styles.css";
-import { api, errorText, inTauri, on } from "./api";
+import { api, errorText, inTauri, on, type ModelProgress } from "./api";
 import { mountDictionary } from "./dictionary";
 import { mountHistory } from "./history";
 import { mountHome } from "./home";
@@ -68,6 +68,20 @@ async function boot() {
   else shell();
 }
 
+export function modelProgress(p: ModelProgress) {
+  store.progress[p.id] = p;
+  notify("progress");
+  if (p.stage === "done" || p.stage === "error") {
+    if (p.stage === "error") toast(p.message ?? "The model download failed.", "error", 6000);
+    window.setTimeout(() => {
+      if (store.progress[p.id] === p) delete store.progress[p.id];
+      notify("progress");
+    }, p.stage === "done" ? 600 : 8000);
+    void refreshModels();
+    void refreshState();
+  }
+}
+
 function wireEvents() {
   void on("status", ({ status, detail }) => {
     const was = store.state.status;
@@ -122,19 +136,7 @@ function wireEvents() {
     void refreshDict();
     void refreshStats();
   });
-  void on("model-progress", (p) => {
-    store.progress[p.id] = p;
-    notify("progress");
-    if (p.stage === "done" || p.stage === "error") {
-      if (p.stage === "error") toast(p.message ?? "The model download failed.", "error", 6000);
-      window.setTimeout(() => {
-        if (store.progress[p.id]?.stage === p.stage) delete store.progress[p.id];
-        notify("progress");
-      }, p.stage === "done" ? 600 : 8000);
-      void refreshModels();
-      void refreshState();
-    }
-  });
+  void on("model-progress", modelProgress);
   void on("benchmark-progress", (progress) => {
     store.bench = { running: true, progress, error: null };
     notify("benchmark");

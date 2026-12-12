@@ -15,6 +15,7 @@ export function practiceStatus(
   const { status, model, detail } = state;
   const message = (text: string, retry: string | null = null) => ({ text, retry });
   if (status === "needs_model" || (status === "error" && !model)) {
+    if (progress?.stage === "loading") return message("Loading model…");
     if (!installed && progress?.stage === "downloading" && progress.total > 0) {
       return message(`Getting the voice model · ${Math.round(100 * progress.downloaded / progress.total)}%`);
     }
@@ -70,6 +71,7 @@ export function mountOnboarding(root: HTMLElement, onDone: () => void, opts: { s
       const m = setupModel();
       if (!m) return;
       const stage = store.progress[m.id]?.stage;
+      if (stage === "loading" || store.state.status === "loading") return;
       if (!m.installed && stage !== "downloading" && stage !== "unpacking") await downloadModel(m.id);
       const fresh = store.models.find((x) => x.id === m.id);
       if (fresh?.installed && ((retry && m.installed) || !store.models.some((x) => x.active))) {

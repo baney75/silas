@@ -91,16 +91,17 @@ export function mountHistory(root: HTMLElement, editId?: string): () => void {
       };
       area.addEventListener("input", grow);
       const save = async () => {
-        if (saveBtn.disabled) return;
+        if (store.savingFixes.has(it.id)) return;
         const next = area.value.trim();
         if (!next || next === text) return cancel();
+        store.savingFixes.add(it.id);
         saveBtn.disabled = cancelBtn.disabled = area.readOnly = true;
         try {
           const res = await api.correctHistory(it.id, next);
           lessons.set(it.id, res);
-          it.corrected = next;
-          editing = null;
-          draw();
+          const current = store.history.find(item => item.id === it.id);
+          if (current) current.corrected = next;
+          if (editing === it.id) editing = null;
           void refreshDict();
           void refreshStats();
           if (res.learned.length) toast(`Learned: ${res.learned.map((c) => `${c.from} → ${c.to}`).join(", ")}`, "learned");
@@ -108,6 +109,9 @@ export function mountHistory(root: HTMLElement, editId?: string): () => void {
           saveBtn.disabled = cancelBtn.disabled = area.readOnly = false;
           area.focus();
           toast(`Couldn't save the fix. ${errorText(e)}`, "error");
+        } finally {
+          store.savingFixes.delete(it.id);
+          notify("history");
         }
       };
       const cancel = () => {
@@ -158,6 +162,7 @@ export function mountHistory(root: HTMLElement, editId?: string): () => void {
             "button",
             {
               class: "btn btn-ghost btn-sm teach",
+              disabled: store.savingFixes.has(it.id),
               type: "button",
               onclick: () => {
                 editing = it.id;
@@ -218,6 +223,12 @@ export function mountHistory(root: HTMLElement, editId?: string): () => void {
   // A new transcript should not throw away an edit in progress.
   const unsub = subscribe(["history"], () => {
     if (editing && store.history.some((x) => x.id === editing)) {
+      // A save can finish after navigation. Refresh just its row, keeping the live editor mounted.
+      for (const button of list.querySelectorAll(".teach:disabled")) {
+        const row = button.closest("li");
+        const item = store.history.find(x => x.id === row?.dataset.id);
+        if (item && !store.savingFixes.has(item.id)) row?.replaceWith(entry(item));
+      }
       const first = list.firstElementChild;
       const fresh = store.history[0];
       if (first && fresh && first.getAttribute("data-id") !== fresh.id && !list.querySelector(`[data-id="${CSS.escape(fresh.id)}"]`)) {

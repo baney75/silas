@@ -24,3 +24,9 @@ test("a selected file is not proof that the model loaded", () => {
     text: "Microphone unavailable", retry: null,
   });
 });
+
+test("loading progress can arrive before engine status", () => {
+  expect(practiceStatus(missing, true, false, {
+    id: "tiny", stage: "loading", downloaded: 0, total: 0,
+  })).toEqual({ text: "Loading model…", retry: null });
+});
