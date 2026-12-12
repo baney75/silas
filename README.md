@@ -78,7 +78,7 @@ channel later in Settings › Updates.
 2. On macOS, click **Allow** for **Microphone**, then turn on Silas under **Accessibility**.
    Silas moves on by itself once both are on. Windows asks for nothing. On Linux the installer
    already granted keyboard access; if setup says it can't see your key, log out and back in once.
-3. Wait for **Ready** in the practice box. Hold the key, say a sentence and let go.
+3. Try it in the practice box. When you see **Ready**, hold the key, say a sentence and let go.
    If setup stops, click **Retry download** or **Retry loading**. Your practice text stays in place.
 
 Silas lives in the menu bar (macOS) or system tray. Close the window and it keeps listening
