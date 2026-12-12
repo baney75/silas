@@ -167,8 +167,11 @@ def measure(rows, manifest, typing=None):
         out["time_to_first_word_ms"] = round(median(first_word_ms(r) for r in rows), 1)
         out["wait_after_key_up_ms"] = round(s["t_final_ms_median"], 1)
         out["wait_after_key_up_p95_ms"] = round(s["t_final_ms_p95"], 1)
-        out["peak_rss_mb"] = round(s["peak_rss_mb"], 1)
-        out["cpu_s_per_audio_min"] = round(s["cpu_s_per_audio_min"], 2)
+        # Timed runs on macOS can lack process counters. Omit them so a gate that
+        # needs one still reports "not measured" without losing the transcript scores.
+        for key, digits in (("peak_rss_mb", 1), ("cpu_s_per_audio_min", 2)):
+            if s[key] is not None:
+                out[key] = round(s[key], digits)
         if polled(rows):
             out.update(dict.fromkeys(POLLED))  # unmeasured, not a win or a loss
     if typing:
@@ -309,6 +312,14 @@ def main(argv=None):
                     p.error(f"--record of latency: {f.name} ran on a busy machine (load average {busy:.1f}, over"
                             f" {RIVAL_BUSY_LOAD}); time both sides again when it is quiet, or record --gate accuracy,setup")
         rival = best([measure(load(f), manifest) for f in a.rival_rows], results["metrics"])
+        # Do not combine fresh times with a previous run's CPU or memory figures.
+        # --allow-worse accepts a measured loss, not a missing measurement.
+        if "latency" in gates:
+            for key in ("peak_rss_mb", "cpu_s_per_audio_min"):
+                metric = results["metrics"].get(key)
+                if metric and metric["rival"] is not None and (key not in current or key not in rival):
+                    print(f"not recorded: {key} needs measurements from both engines")
+                    return 1
         fails = [] if a.allow_worse else check(results, current, gates, cpu, new_rival=rival)
         if fails or problems:
             print("\n".join(fails + problems))

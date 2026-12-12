@@ -11,6 +11,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "bench"))
@@ -162,6 +163,37 @@ class EndToEnd(unittest.TestCase):
         with contextlib.redirect_stdout(io.StringIO()) as out:
             code = rivals.main(["opencode", *args])
         return code, out.getvalue()
+
+    def test_timed_rows_without_resource_counters_still_score_accuracy(self):
+        rows = score.read_rows(ROWS / "silas-real-time.jsonl.gz")
+        for row in rows:
+            row.update(peak_rss_mb=None, cpu_seconds=None)
+        measured = rivals.measure(rows, MANIFEST)
+        self.assertIn("wait_after_key_up_p95_ms", measured)
+        self.assertNotIn("peak_rss_mb", measured)
+        self.assertNotIn("cpu_s_per_audio_min", measured)
+        self.assertEqual(quiet(rivals.check, RESULTS, measured, {"accuracy"}, CPU), [])
+        fails = quiet(rivals.check, RESULTS, measured, {"latency"}, CPU)
+        for metric in ("peak_rss_mb", "cpu_s_per_audio_min"):
+            self.assertTrue(any(f"{metric}: not measured" in failure for failure in fails))
+
+    def test_record_cannot_pair_new_times_with_old_rival_counters(self):
+        rows = score.read_rows(ROWS / "hex-cli.jsonl.gz")
+        for row in rows:
+            row.update(peak_rss_mb=None, cpu_seconds=None)
+        with tempfile.TemporaryDirectory(dir=ROOT) as d, patch.object(rivals, "HERE", Path(d)):
+            path = Path(d) / "rivals/opencode.json"
+            path.parent.mkdir()
+            before = json.dumps(RESULTS)
+            path.write_text(before)
+            rival = Path(d) / "hex.jsonl"
+            rival.write_text("".join(json.dumps(row) + "\n" for row in rows))
+            code, out = self.run_check("--manifest", str(ROOT / "bench/manifest.jsonl"),
+                                       "--silas", str(ROWS / "silas-real-time.jsonl.gz"), "--rival", str(rival),
+                                       "--gate", "latency", "--cpu", CPU, "--record", "--allow-worse")
+            self.assertEqual(code, 1, out)
+            self.assertIn("peak_rss_mb", out)
+            self.assertEqual(path.read_text(), before)
 
     def test_the_committed_rows_reproduce_the_results_file(self):
         code, out = self.run_check("--silas", str(ROWS / "silas-fast.jsonl.gz"), "--silas", str(ROWS / "silas-real-time.jsonl.gz"),
