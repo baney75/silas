@@ -13,6 +13,7 @@ const files = buildSync({
         applyEngineStatus(status, null);
       }
     };
+    window.publishStatus = applyEngineStatus;
     const get = api.getState;
     window.calls = [];
     window.permissions = {microphone:location.search.includes("both") ? "denied" : "granted",accessibility:"denied"};
@@ -85,6 +86,13 @@ const bundle = ext => files.find(f => f.path.endsWith(ext)).text;
       }
       await page.setViewportSize({width:820, height:560});
     }
+    const fix = banner.getByRole("button", {name: "Reset permission"});
+    await fix.focus();
+    for (const state of [{status:"error", detail:"Silas can't hear your key"}, {status:"ready", detail:null}]) {
+      await focus(state);
+      await page.clock.runFor(150);
+      assert.ok(await fix.evaluate(b => b === document.activeElement), "listener change replaced Reset permission");
+    }
     await open.click();
     await page.clock.fastForward(2400);
     assert.ok(await open.evaluate(b => b === document.activeElement));
@@ -126,7 +134,11 @@ const bundle = ext => files.find(f => f.path.endsWith(ext)).text;
     await page.clock.runFor(100);
     assert.ok(await open.evaluate(b => b === document.activeElement), "microphone grant stole keyboard focus");
     await page.evaluate(() => { window.permissions = {accessibility:"granted", microphone:"denied"}; });
+    await focus({status:"error", detail:"Silas can't hear your key"});
+    await page.clock.runFor(150);
+    await blocked("Microphone access");
     await focus({status:"error", detail:"Microphone unavailable"});
+    await page.clock.runFor(150);
     await page.locator(".side-status.live-needs_mic").waitFor();
     assert.match(await banner.innerText(), /Microphone unavailable/);
     await blocked("Microphone access");
@@ -149,6 +161,20 @@ const bundle = ext => files.find(f => f.path.endsWith(ext)).text;
       window.release();
     });
     assert.equal(await status.innerText(), "Ready");
+    await page.evaluate(() => {
+      window.delay = true;
+      window.release = null;
+    });
+    await focus({status:"loading", model:null});
+    await page.waitForFunction(() => !!window.release);
+    await page.evaluate(() => {
+      window.engine = {status:"ready", model:"new-model"};
+      window.publishStatus("loading", null);
+      window.publishStatus("ready", null);
+      window.release();
+    });
+    await page.clock.runFor(150);
+    await ready();
     await page.goto("http://silas.invalid/?platform=macos&both");
     await reopen.click();
     await page.locator(".perm").first().getByRole("button", {name:"Open Settings"}).click();

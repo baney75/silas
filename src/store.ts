@@ -92,9 +92,11 @@ let latestRequest = 0;
 let statusRevision = 0;
 
 export function applyEngineStatus(status: Status, detail: string | null) {
+  const was = store.state.status;
   statusRevision++;
   store.state = { ...store.state, status, detail };
   notify("state");
+  if (status === "ready" && (was === "loading" || !store.state.model)) void refreshState();
 }
 
 export async function refreshState() {
@@ -186,10 +188,10 @@ type DisplayStatus = Status | "needs_key" | "needs_mic";
 export function dictationStatus(s: Pick<AppState, "status" | "platform" | "permissions" | "model" | "detail">): DisplayStatus {
   if (s.status !== "ready" && s.status !== "error") return s.status;
   if (s.status === "ready" && !s.model) return "needs_model";
-  if (s.status === "error" && s.detail?.includes("can't hear your key")) return "needs_key";
   const mac = s.platform === "macos";
   if (s.permissions.accessibility === "denied" || (mac && s.permissions.accessibility !== "granted")) return "needs_key";
   if (mac && s.permissions.microphone !== "granted") return "needs_mic";
+  if (s.status === "error" && s.detail?.includes("can't hear your key")) return "needs_key";
   return s.status;
 }
 

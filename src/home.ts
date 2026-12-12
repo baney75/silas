@@ -53,10 +53,15 @@ export function mountHome(root: HTMLElement, go: Navigate): () => void {
 
   // Leave focused recovery buttons in place while polling.
   let lastHero = "";
+  const error = h("p", { class: "banner-note" });
   function drawHero() {
     const s = store.state;
     const state = dictationStatus(s);
-    const key = JSON.stringify([state, s.platform, s.detail, state === "needs_mic" && s.permissions.microphone,
+    const permission = state === "needs_key" || state === "needs_mic";
+    const message = s.status === "error" ? s.detail ?? "" : "";
+    if (permission && error.textContent !== message) error.textContent = message;
+    error.hidden = !message;
+    const key = JSON.stringify([state, s.platform, !permission && s.detail, state === "needs_mic" && s.permissions.microphone,
       state === "ready" && hotkeyLabel(), state === "ready" && store.settings.tapToToggle]);
     if (key === lastHero) return;
     lastHero = key;
@@ -83,7 +88,6 @@ export function mountHome(root: HTMLElement, go: Navigate): () => void {
       );
       return;
     }
-    const error = s.status === "error" && s.detail ? h("p", { class: "banner-note" }, s.detail) : null;
     clear(
       hero,
       state === "needs_model"
@@ -111,7 +115,7 @@ export function mountHome(root: HTMLElement, go: Navigate): () => void {
                       "Follow the guide in Settings so Silas can recognize your shortcut and type for you.",
                       h("p", { class: "banner-note" }, "Already enabled? Reset permission removes the old entry and restarts Silas."),
                     ]
-                  : [` ${s.detail ?? ""}`]),
+                  : [error]),
               ),
               s.platform === "macos"
                 ? h(
