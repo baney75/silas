@@ -36,7 +36,7 @@ public struct SpokenFormatting: Identifiable {
         else { return nil }
 
         // A quoted cue can span multiple sentences. Keep quoted passages literal.
-        guard !text.contains(where: { "\"'“”‘’«»".contains($0) }) else { return nil }
+        guard text.range(of: #"["“”‘«»]|(?<!\p{L})['’]|['’](?!\p{L})"#, options: .regularExpression) == nil else { return nil }
         let before = left.dropLast()
         guard let end = before.last, ".!?".contains(end) else { return nil }
         let previous = before.dropLast()
@@ -45,28 +45,24 @@ public struct SpokenFormatting: Identifiable {
         // fragment like "We spoke to Dr." in front of the replacement.
         if let boundary, previous[boundary] == "." {
             let token = previous[..<boundary].split(whereSeparator: \.isWhitespace).last ?? ""
-            if token.count <= 1 || token.contains(".") ||
-                ["dr", "mr", "mrs", "ms", "prof", "sr", "jr", "st", "rev", "gen", "lt", "sgt", "capt"].contains(token.lowercased()) {
-                return nil
-            }
+            guard token.count > 1, !token.contains("."), token.first?.isUppercase != true else { return nil }
         }
         let line = boundary.map { previous[previous.index(after: $0)...] } ?? previous
         if let boundary, !previous[boundary].isNewline, line.first?.isWhitespace != true { return nil }
         let sentence = line.drop(while: { $0 == " " || $0 == "\t" })
+        // When the sentence itself has spoken punctuation, preview punctuation
+        // alone first. Otherwise a spoken boundary could be removed with the edit.
+        let range = NSRange(sentence.startIndex..<before.endIndex, in: text)
+        guard command.firstMatch(in: text, range: range) == nil else { return nil }
         let replacement = right.drop(while: { $0 == " " || $0 == "\t" })
         // Include the period just before the space so the normal command
         // matcher also recognizes punctuation at the start of the replacement.
         let nextLine = right.prefix(while: { !$0.isNewline })
         let sample = "." + nextLine
-        let words = command.stringByReplacingMatches(
-            in: sample, range: NSRange(sample.startIndex..., in: sample), withTemplate: "")
-        guard words.contains(where: \.isLetter),
+        let leading = command.firstMatch(in: sample, range: NSRange(sample.startIndex..., in: sample))
+        guard leading?.range.location != 1,
             sentence.first?.isUppercase == true, sentence.contains(" "),
-            replacement.first?.isLetter == true,
-            !replacement.lowercased().hasPrefix("new line"),
-            !replacement.lowercased().hasPrefix("new paragraph"),
-            !sentence.localizedCaseInsensitiveContains("new line"),
-            !sentence.localizedCaseInsensitiveContains("new paragraph")
+            replacement.first?.isLetter == true
         else { return nil }
         return String(text[..<sentence.startIndex]) + replacement
     }

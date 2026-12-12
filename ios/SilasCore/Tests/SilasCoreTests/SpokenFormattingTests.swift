@@ -4,6 +4,9 @@ import XCTest
 final class SpokenFormattingTests: XCTestCase {
     func testPreviewASpokenRestartWithoutChangingTheOriginal() throws {
         for (source, result) in [
+            ("Don't forget lunch. Bring two mugs. Scratch that. Bring three mugs.", "Don't forget lunch. Bring three mugs."),
+            ("Keep this period Bring two mugs. Scratch that. Bring three mugs.", "Keep this. Bring two mugs. Scratch that. Bring three mugs."),
+            ("Keep this question mark Bring two mugs. Scratch that. Bring three mugs.", "Keep this? Bring two mugs. Scratch that. Bring three mugs."),
             ("Call the library today. Scratch that. Call them Friday.", "Call them Friday."),
             ("Keep this. Meet on Thursday! SCRATCH THAT. Meet on Friday.", "Keep this. Meet on Friday."),
             ("Café notes.\n  Bring six mugs. Scratch that. Bring eight mugs.", "Café notes.\n  Bring eight mugs."),
@@ -17,6 +20,14 @@ final class SpokenFormattingTests: XCTestCase {
             XCTAssertTrue(edit.reversed.result.utf8.elementsEqual(source.utf8))
             XCTAssertTrue(edit.matches(id: id, text: source))
             XCTAssertFalse(edit.matches(id: id, text: result))
+        }
+    }
+
+    func testLeadingCommandCannotChangeAnUnrelatedSentence() {
+        for token in ["comma", "period", "question mark", "exclamation point"] {
+            let source = "Keep this. Bring two mugs. Scratch that. " + token + " Bring three mugs."
+            let result = SpokenFormatting(id: UUID(), text: source)?.result ?? source
+            XCTAssertTrue(result.hasPrefix("Keep this. Bring two mugs. Scratch that"), result)
         }
     }
 
@@ -39,6 +50,8 @@ final class SpokenFormattingTests: XCTestCase {
             "Write to J. Smith next week. Scratch that. Tomorrow.",
             "She said “Keep this. Bring two mugs. Scratch that. Bring three mugs.”",
             "She said 'Keep this. Bring two mugs. Scratch that. Bring three mugs.'",
+            "Call Sen. Smith tomorrow. Scratch that. Call Jones instead.",
+            "Call Cmdr. Smith tomorrow. Scratch that. Call Jones instead.",
             "Visit Example.COM today. Scratch that. Visit another site.",
             "Meet at 8 p.m. Scratch that. Meet at nine.", "Pick one. Scratch that. ...",
         ] {
