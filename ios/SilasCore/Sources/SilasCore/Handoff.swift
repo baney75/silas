@@ -29,6 +29,21 @@ public struct Handoff {
         case off
     }
 
+    /// An unanswered launch needs a recovery instruction that survives session polling.
+    public enum Launch: Equatable {
+        case idle
+        case opening(until: Date)
+        case failed
+
+        public mutating func refresh(phase: Phase, connected: Bool, now: Date = Date()) {
+            if !connected || phase != .off {
+                self = .idle
+            } else if case .opening(let until) = self, now.timeIntervalSince(until) >= 0 {
+                self = .failed
+            }
+        }
+    }
+
     public struct Session: Codable, Equatable {
         public var phase: Phase
         /// Updated every few seconds while the app holds the session; a stale heartbeat means off.

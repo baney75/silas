@@ -649,6 +649,22 @@ final class HandoffTests: XCTestCase {
         }
     }
 
+    func testUnansweredLaunchSurvivesPollingUntilRecovery() {
+        let deadline = Date()
+        var launch = Handoff.Launch.opening(until: deadline)
+        launch.refresh(phase: .off, connected: true, now: deadline.addingTimeInterval(-0.1))
+        XCTAssertEqual(launch, .opening(until: deadline))
+        launch.refresh(phase: .off, connected: true, now: deadline)
+        XCTAssertEqual(launch, .failed)
+        launch.refresh(phase: .off, connected: true, now: deadline.addingTimeInterval(10))
+        XCTAssertEqual(launch, .failed)
+        launch.refresh(phase: .listening, connected: true)
+        XCTAssertEqual(launch, .idle)
+        launch = .failed
+        launch.refresh(phase: .off, connected: false)
+        XCTAssertEqual(launch, .idle)
+    }
+
     func testKeyboardRoundTrip() {
         let dir = FileManager.default.temporaryDirectory.appendingPathComponent("silas-handoff-\(UUID())")
         defer { try? FileManager.default.removeItem(at: dir) }

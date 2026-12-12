@@ -43,11 +43,12 @@ iOS keyboards can't use the microphone, so the keyboard asks the app to listen:
 The app and keyboard talk through the App Group `group.com.baney.silas`
 (`SilasCore/Sources/SilasCore/Handoff.swift`) and Darwin notifications. The keyboard needs
 **Allow Full Access** to read that shared folder; it sends nothing anywhere. Other keys: globe
-(next keyboard), delete, space, return, and "type last again".
+(next keyboard), delete, space, return, and Replay.
 
 Cancel prevents a late result from being typed automatically. The keyboard can claim a result
-only once. If you return to another field, tap “type last again” to insert the last completed
-dictation there.
+only once. If you return to another field, tap Replay to insert the last completed dictation there.
+If the mic cannot open Silas, dictate in the app, return to your text field and tap Replay.
+The lock means the keyboard needs Full Access or cannot reach its shared folder.
 
 Turn it on: Settings › General › Keyboard › Keyboards › Add New Keyboard › Silas, then tap
 Silas and turn on Allow Full Access.
