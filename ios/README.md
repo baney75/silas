@@ -1,7 +1,7 @@
 # Silas for iPhone and iPad
 
-One universal SwiftUI app with the same job as the desktop Silas: hold the button, speak, let go,
-and Silas writes what you said, spelled your way. The Silas Keyboard brings it into any app.
+Silas targets iOS and iPadOS 17 or later. Hold the button, speak, then let go. Silas writes
+what you said using your spellings. The Silas Keyboard brings dictation to other apps.
 
 - **Speech:** Parakeet TDT v3 on the device through [FluidAudio](https://github.com/FluidInference/FluidAudio)
   0.9.1 (CoreML). The model (about 480 MB) downloads once from Hugging Face on first launch.
@@ -83,6 +83,7 @@ handoff and Settings says so.
 swift test                                   # at the repo root: SilasCore, sync vectors included
 cd ios && xcodegen generate && xcodebuild -project Silas.xcodeproj -scheme Silas \
   -destination "platform=iOS Simulator,name=iPhone 17" -derivedDataPath build test
+scripts/check-deployment.sh build/Build/Products/Debug-iphonesimulator
 ```
 
 The first UI test run on a fresh simulator downloads the speech model (about 480 MB).
