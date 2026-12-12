@@ -118,6 +118,7 @@ public struct Handoff {
     /// Publication and read-then-remove must be mutually exclusive across processes.
     /// Keep notifications and the actual insertion outside this short operation.
     private func withPending(_ access: (URL) -> Void) {
+        try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         NSFileCoordinator().coordinate(writingItemAt: url("pending.json"), options: [], error: nil, byAccessor: access)
     }
 
@@ -161,20 +162,26 @@ public struct Handoff {
 
     /// A mic key tap. A start begins a dictation in the field `document`; a stop or cancel belongs
     /// to the dictation already on. `notify: false` when the tap opens Silas instead.
-    public func send(_ command: Request.Command, document: UUID? = nil, notify: Bool = true) {
-        var r = Request(command: command)
-        if command == .start {
-            r.dictation = r.id
-            r.document = document
-        } else if let on = request {
-            guard on.command != .cancel else { return }
-            // A stop names the field it was pressed in: iOS may give the field a new id after the
-            // trip to Silas and back. Without one, keep the start's field.
-            r.dictation = on.dictation
-            r.document = document ?? on.document
+    /// Stop and Cancel must still match the dictation seen when the key went down.
+    public func send(_ command: Request.Command, matching dictation: UUID? = nil, document: UUID? = nil, notify: Bool = true) {
+        var sent = false
+        // Serialize the comparison with replacement starts, cancellation and automatic claims.
+        withPending { _ in
+            var r = Request(command: command)
+            if command == .start {
+                r.dictation = r.id
+                r.document = document
+            } else {
+                let on = request
+                guard on?.command != .cancel, on?.dictation == dictation else { return }
+                // iOS may give the field a new id after the trip to Silas and back.
+                r.dictation = dictation
+                r.document = document ?? on?.document
+            }
+            write(r, url("request.json"))
+            sent = true
         }
-        write(r, url("request.json"))
-        if notify { DarwinNotify.post(Self.requested) }
+        if sent && notify { DarwinNotify.post(Self.requested) }
     }
 
     /// Whether the keyboard, now in the field `document`, may type `text` without being asked:

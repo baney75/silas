@@ -64,6 +64,7 @@ final class KeyboardViewController: UIInputViewController {
         observer = nil
         refreshTimer?.invalidate()
         refreshTimer = nil
+        presses.removeAll()
         stopDeleteRepeat()
     }
 
@@ -128,12 +129,33 @@ final class KeyboardViewController: UIInputViewController {
 
     // MARK: Keys
 
+    // Keep a finger that is already down from acting on the next recording.
+    private struct Press {
+        let phase: Handoff.Phase
+        let dictation: UUID?
+    }
+    private var presses: [UIButton: Press] = [:]
+
+    @objc private func rememberPress(_ key: UIButton) {
+        guard hasFullAccess else { return }
+        presses[key] = Press(phase: phase, dictation: handoff?.request?.dictation)
+    }
+
+    @objc private func forgetPress(_ key: UIButton) { presses[key] = nil }
+
+    // VoiceOver can activate the key without a touch-down event.
+    private func press(_ key: UIButton, in link: Handoff) -> Press? {
+        let down = presses.removeValue(forKey: key) ?? Press(phase: phase, dictation: link.request?.dictation)
+        return down.phase == link.session().phase ? down : nil
+    }
+
     @objc private func micTapped() {
         guard hasFullAccess, let handoff else {
             render()
             return
         }
-        switch handoff.session().phase {
+        guard let down = press(mic, in: handoff) else { refresh(); return }
+        switch down.phase {
         case .off:
             status.text = "Opening Silas…"
             // The URL starts the dictation; the request records which field it is for.
@@ -144,14 +166,15 @@ final class KeyboardViewController: UIInputViewController {
         case .armed:
             handoff.send(.start, document: textDocumentProxy.documentIdentifier)
         case .listening:
-            handoff.send(.stop, document: textDocumentProxy.documentIdentifier)
+            handoff.send(.stop, matching: down.dictation, document: textDocumentProxy.documentIdentifier)
         case .writing:
             break
         }
     }
 
     @objc private func cancelTapped() {
-        handoff?.send(.cancel)
+        guard hasFullAccess, let handoff, let down = press(cancel, in: handoff), down.phase == .listening else { return }
+        handoff.send(.cancel, matching: down.dictation)
     }
 
     @objc private func lastTapped() {
@@ -250,6 +273,10 @@ final class KeyboardViewController: UIInputViewController {
         mic.layer.borderWidth = 2
         mic.layer.borderColor = Palette.gold.withAlphaComponent(0.42).cgColor
         mic.accessibilityIdentifier = "silas.kb.mic"
+        for key in [mic, cancel] {
+            key.addTarget(self, action: #selector(rememberPress), for: .touchDown)
+            key.addTarget(self, action: #selector(forgetPress), for: [.touchCancel, .touchUpOutside])
+        }
         mic.addTarget(self, action: #selector(micTapped), for: .touchUpInside)
 
         style(cancel, symbol: "xmark", label: "Cancel", id: "silas.kb.cancel")
