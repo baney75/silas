@@ -29,6 +29,76 @@ private extension UIColor {
     }
 }
 
+/// Keep tracking outside the key so reversing a slide cannot also type a space.
+private final class SpaceKey: UIButton {
+    weak var keyboard: UIView?
+    var currentDocument: (() -> UUID?)?
+    var typeSpace: (() -> Void)?
+    var moveCursor: ((Int) -> Void)?
+    private var slide = SpaceSlide()
+    private var origin: CGFloat = 0
+    private var document: UUID?
+
+    func begin(at x: CGFloat) {
+        document = currentDocument?()
+        origin = x
+        slide.begin()
+    }
+
+    func move(to x: CGFloat, insideKeyboard: Bool = true) {
+        guard let document, currentDocument?() == document else { resetSlide(); return }
+        let delta = slide.move(to: x - origin, insideKeyboard: insideKeyboard)
+        if delta != 0 { moveCursor?(delta) }
+    }
+
+    func finish(at x: CGFloat, inside: Bool) {
+        move(to: x)
+        document = nil
+        if slide.end() && inside { typeSpace?() }
+    }
+
+    func resetSlide() {
+        document = nil
+        slide.cancel()
+    }
+
+    override func beginTracking(_ touch: UITouch, with event: UIEvent?) -> Bool {
+        guard super.beginTracking(touch, with: event) else { return false }
+        begin(at: touch.location(in: superview).x)
+        return true
+    }
+
+    private func insideKeyboard(_ touch: UITouch) -> Bool {
+        guard let keyboard else { return false }
+        return keyboard.bounds.contains(touch.location(in: keyboard))
+    }
+
+    override func continueTracking(_ touch: UITouch, with event: UIEvent?) -> Bool {
+        _ = super.continueTracking(touch, with: event)
+        move(to: touch.location(in: superview).x, insideKeyboard: insideKeyboard(touch))
+        return true
+    }
+
+    override func endTracking(_ touch: UITouch?, with event: UIEvent?) {
+        super.endTracking(touch, with: event)
+        guard let touch, insideKeyboard(touch) else { resetSlide(); return }
+        finish(at: touch.location(in: superview).x, inside: bounds.contains(touch.location(in: self)))
+    }
+
+    override func cancelTracking(with event: UIEvent?) {
+        resetSlide()
+        super.cancelTracking(with: event)
+    }
+
+    override func accessibilityActivate() -> Bool {
+        typeSpace?()
+        return true
+    }
+
+    override func accessibilityIncrement() { moveCursor?(1) }
+    override func accessibilityDecrement() { moveCursor?(-1) }
+}
+
 final class KeyboardViewController: UIInputViewController {
     private var handoff: Handoff? { hasFullAccess ? Handoff() : nil }
     private var launch = Handoff.Launch.idle
@@ -48,7 +118,7 @@ final class KeyboardViewController: UIInputViewController {
     private let cancel = UIButton(type: .system)
     private let last = UIButton(type: .system)
     private let globe = UIButton(type: .system)
-    private let space = UIButton(type: .system)
+    private let space = SpaceKey(type: .system)
     private let delete = UIButton(type: .system)
     private let ret = UIButton(type: .system)
 
@@ -75,6 +145,7 @@ final class KeyboardViewController: UIInputViewController {
         observer = nil
         refreshTimer?.invalidate()
         refreshTimer = nil
+        space.resetSlide()
         presses.removeAll()
         typing.reset()
         typedTail = nil
@@ -113,6 +184,7 @@ final class KeyboardViewController: UIInputViewController {
         mode.frame = right
         mode.isHidden = !cancel.isHidden || lettersOnly || (compact && phase == .writing)
         if speech != showingVoice {
+            space.resetSlide()
             stopDeleteRepeat()
             showingVoice = speech
             style(mode, symbol: speech ? nil : "keyboard.chevron.compact.down", title: speech ? "ABC" : nil,
@@ -129,6 +201,7 @@ final class KeyboardViewController: UIInputViewController {
     /// Read the session and type the text waiting for this field: only the answer to a dictation
     /// started here. Text for another field waits for "type last again".
     private func refresh() {
+        updateReturn()
         let link = handoff
         if presses[cancel] == nil, let pending = link?.takePending(for: textDocumentProxy.documentIdentifier) {
             type(pending.text)
@@ -275,7 +348,32 @@ final class KeyboardViewController: UIInputViewController {
         view.setNeedsLayout()
     }
 
-    @objc private func spaceTapped() {
+    private var displayedReturn: UIReturnKeyType?
+
+    private func updateReturn() {
+        let kind = textDocumentProxy.returnKeyType ?? .default
+        guard displayedReturn != kind else { return }
+        displayedReturn = kind
+        let name: String
+        var image: String?
+        switch kind {
+        case .go: name = "Go"
+        case .search, .google, .yahoo: name = "Search"; image = "magnifyingglass"
+        case .send: name = "Send"
+        case .done: name = "Done"
+        case .next: name = "Next"
+        case .join: name = "Join"
+        case .route: name = "Route"; image = "arrow.triangle.turn.up.right.diamond"
+        case .continue: name = "Continue"; image = "arrow.right"
+        default: name = "Return"; image = "return"
+        }
+        style(ret, symbol: image, title: image == nil ? name : nil, label: name, id: "silas.kb.return")
+        ret.titleLabel?.adjustsFontSizeToFitWidth = true
+        ret.titleLabel?.minimumScaleFactor = 0.74
+        ret.titleLabel?.numberOfLines = 1
+    }
+
+    private func spaceTapped() {
         typing.spaceTyped()
         textDocumentProxy.insertText(" ")
         typedTail = " "
@@ -333,6 +431,11 @@ final class KeyboardViewController: UIInputViewController {
         return typedTail
     }
 
+    override func textDidChange(_ textInput: UITextInput?) {
+        super.textDidChange(textInput)
+        updateReturn()
+    }
+
     override func selectionDidChange(_ textInput: UITextInput?) {
         super.selectionDidChange(textInput)
         typedTail = nil
@@ -383,11 +486,19 @@ final class KeyboardViewController: UIInputViewController {
         last.addTarget(self, action: #selector(lastTapped), for: .touchUpInside)
         style(globe, symbol: "globe", label: "Next keyboard", id: "silas.kb.globe")
         globe.addTarget(self, action: #selector(handleInputModeList(from:with:)), for: .allTouchEvents)
-        space.addTarget(self, action: #selector(spaceTapped), for: .touchUpInside)
+        space.keyboard = view
+        space.currentDocument = { [weak self] in self?.textDocumentProxy.documentIdentifier }
+        space.typeSpace = { [weak self] in self?.spaceTapped() }
+        space.moveCursor = { [weak self] delta in
+            self?.typedTail = nil
+            self?.textDocumentProxy.adjustTextPosition(byCharacterOffset: delta)
+        }
+        space.accessibilityTraits.insert(.adjustable)
+        space.accessibilityHint = "Swipe up or down to move the cursor. Double tap for a space."
         style(delete, symbol: "delete.left", label: "Delete", id: "silas.kb.delete")
         delete.addTarget(self, action: #selector(deleteDown), for: .touchDown)
         delete.addTarget(self, action: #selector(deleteUp), for: [.touchUpInside, .touchUpOutside, .touchCancel, .touchDragExit])
-        style(ret, symbol: "return", label: "Return", id: "silas.kb.return")
+        updateReturn()
         ret.addTarget(self, action: #selector(returnTapped), for: .touchUpInside)
 
         typing.install(globe: globe, space: space, delete: delete, enter: ret)
@@ -421,7 +532,7 @@ final class KeyboardViewController: UIInputViewController {
         if let title {
             var t = AttributedString(title)
             t.font = UIFontMetrics(forTextStyle: .callout).scaledFont(
-                for: .systemFont(ofSize: 16), maximumPointSize: 19, compatibleWith: traitCollection)
+                for: .systemFont(ofSize: 16), maximumPointSize: b === ret ? 16 : 19, compatibleWith: traitCollection)
             config.contentInsets = NSDirectionalEdgeInsets(top: 4, leading: 4, bottom: 4, trailing: 4)
             config.attributedTitle = t
         }
