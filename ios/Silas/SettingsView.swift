@@ -222,7 +222,9 @@ struct SettingsView: View {
             if model.keyboardAvailable {
                 Text("Settings › General › Keyboard › Keyboards › Add New Keyboard › Silas. Then tap Silas and turn on Allow Full Access, which lets the keyboard read the text Silas wrote for it. Nothing is sent anywhere.")
                     .foregroundStyle(Theme.text2)
-                Text("In any app, switch to the Silas keyboard and tap the mic. Silas opens and listens; go back and the text is typed for you. For five minutes after, the mic key works without leaving the app.")
+                Text("Switch to the Silas keyboard and tap Open Silas. Speak, return to your original field and tap Stop. For five minutes, tap Dictate to speak again without switching apps.")
+                    .foregroundStyle(Theme.text2)
+                Text("If Silas doesn't open, dictate in the Silas app. Return to the field and tap Replay if your text is missing.")
                     .foregroundStyle(Theme.text2)
                 Button("Open Silas in Settings") {
                     if let url = URL(string: UIApplication.openSettingsURLString) { openURL(url) }
