@@ -187,7 +187,18 @@ final class SilasUITests: XCTestCase {
         }
         if prior.isEmpty { field.typeText(sample) }
         keep(prefix + "editing")
-        done.tap()
+        XCTAssertGreaterThanOrEqual(done.frame.width, 44)
+        XCTAssertGreaterThanOrEqual(done.frame.height, 44)
+        let left = done.coordinate(withNormalizedOffset: CGVector(dx: 0, dy: 0.5))
+        left.withOffset(CGVector(dx: -32, dy: 0)).tap()
+        XCTAssertTrue(done.isHittable)
+        XCTAssertTrue(keyboard.exists)
+        done.coordinate(withNormalizedOffset: CGVector(dx: 0.05, dy: 0.05)).tap()
+        XCTAssertTrue(keyboard.waitForNonExistence(timeout: 5))
+        field.tap()
+        XCTAssertTrue(keyboard.waitForExistence(timeout: 5))
+        XCTAssertTrue(done.waitForExistence(timeout: 5))
+        done.coordinate(withNormalizedOffset: CGVector(dx: 0.95, dy: 0.95)).tap()
         XCTAssertTrue(keyboard.waitForNonExistence(timeout: 5))
         let format = app.buttons["silas.format"]
         XCTAssertTrue(format.waitForExistence(timeout: 5))

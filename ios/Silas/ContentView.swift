@@ -14,10 +14,13 @@ struct ContentView: View {
             HStack(spacing: 0) {
                 VStack(spacing: compact ? 4 : 12) {
                     if editing {
-                        Button("Done") { editing = false }
-                            .frame(minWidth: 44, minHeight: 44)
-                            .frame(maxWidth: .infinity, alignment: .trailing)
-                            .accessibilityIdentifier("silas.done")
+                        Button { editing = false } label: {
+                            Text("Done")
+                                .frame(minWidth: 44, minHeight: 44)
+                                .contentShape(Rectangle())
+                        }
+                        .frame(maxWidth: .infinity, alignment: .trailing)
+                        .accessibilityIdentifier("silas.done")
                     } else {
                         Header(model: model, showHistory: !sidebar)
                     }
