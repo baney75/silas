@@ -33,8 +33,7 @@ struct ContentView: View {
 
 /// iPhone, and an iPad in a narrow window: transcript on top, the button at thumb height.
 struct PhoneLayout: View {
-    @State private var editing = false
-    @Environment(\.verticalSizeClass) private var height
+    @FocusState private var editing: Bool
     @Bindable var model: DictationModel
 
     var body: some View {
@@ -44,19 +43,13 @@ struct PhoneLayout: View {
                 let setup = model.emptySetup && !editing
                 Header(model: model, showHistory: true)
                 if setup { StatusLine(model: model).frame(maxHeight: .infinity) }
-                TranscriptCard(model: model, compact: area.size.height < 430) { editing = $0 }
+                TranscriptCard(model: model, compact: area.size.height < 430, editing: $editing)
                     .frame(maxHeight: setup ? 126 : .infinity)
                 if !setup && (!editing || model.status == .listening) {
-                    let compact = height == .compact
-                    let layout = compact ? AnyLayout(HStackLayout(spacing: 30)) : AnyLayout(VStackLayout(spacing: small ? 10 : 16))
-                    layout {
-                        StatusLine(model: model)
-                        if model.canRecord {
-                            HoldButton(model: model, size: compact ? 72 : small ? 100 : 132)
-                            if !compact { Hint(model: model) }
-                        }
+                    StatusLine(model: model)
+                    if model.canRecord {
+                        RecorderBar(model: model) { editing = true }.frame(maxWidth: 420)
                     }
-                    .frame(minHeight: model.status == .writing && !compact ? (small ? 170 : 214) : nil)
                 }
             }
             .padding(.horizontal, 16)
@@ -72,7 +65,7 @@ struct PhoneLayout: View {
 
 /// iPad: dictation on the left, history on the right (or below, in portrait).
 struct WideLayout: View {
-    @State private var editing = false
+    @FocusState private var editing: Bool
     @Bindable var model: DictationModel
 
     var body: some View {
@@ -91,14 +84,13 @@ struct WideLayout: View {
                         if !editing || model.status == .listening {
                             VStack(spacing: 18) {
                                 if model.canRecord {
-                                    HoldButton(model: model, size: 200)
-                                    Hint(model: model)
+                                    RecorderBar(model: model) { editing = true }.frame(maxWidth: 420)
                                 }
                                 StatusLine(model: model)
                             }
                             .frame(maxWidth: .infinity, maxHeight: model.emptySetup ? .infinity : nil)
                         }
-                        TranscriptCard(model: model) { editing = $0 }
+                        TranscriptCard(model: model, editing: $editing)
                             .frame(maxHeight: model.emptySetup && !editing ? 126 : .infinity)
                     }
                     .padding(.horizontal, wide ? 40 : 24)
@@ -126,14 +118,15 @@ struct Header: View {
     let showHistory: Bool
 
     var body: some View {
-        HStack(spacing: 12) {
+        HStack(spacing: 8) {
             Image("Mark")
                 .resizable()
                 .frame(width: 34, height: 34)
                 .accessibilityHidden(true)
             Text("Silas").font(Theme.serif(28))
+                .lineLimit(1).minimumScaleFactor(0.75)
                 .accessibilityAddTraits(.isHeader)
-            Spacer()
+            Spacer(minLength: 0)
             if showHistory {
                 iconButton("clock.arrow.circlepath", "History") { model.sheet = .history }
             }
@@ -155,88 +148,171 @@ struct Header: View {
     }
 }
 
-struct Hint: View {
-    @Bindable var model: DictationModel
-
+private struct VoiceNib: View {
     var body: some View {
-        Group {
-            if model.status == .listening && model.handsFree {
-                Text("Hands-free. Tap again to write.")
-            } else if model.status == .listening {
-                Text("Release to write")
-            } else {
-                Text("Hold to speak · Tap for hands-free")
+        Canvas { ctx, size in
+            let scale = size.height / 636
+            ctx.scaleBy(x: scale, y: scale)
+            ctx.translateBy(x: -350, y: -236)
+            var pen = Path()
+            pen.move(to: CGPoint(x: 512, y: 872))
+            pen.addCurve(to: CGPoint(x: 350, y: 470), control1: CGPoint(x: 492, y: 800), control2: CGPoint(x: 360, y: 640))
+            pen.addCurve(to: CGPoint(x: 396, y: 304), control1: CGPoint(x: 346, y: 400), control2: CGPoint(x: 368, y: 340))
+            pen.addLine(to: CGPoint(x: 396, y: 252))
+            pen.addQuadCurve(to: CGPoint(x: 412, y: 236), control: CGPoint(x: 396, y: 236))
+            pen.addLine(to: CGPoint(x: 612, y: 236))
+            pen.addQuadCurve(to: CGPoint(x: 628, y: 252), control: CGPoint(x: 628, y: 236))
+            pen.addLine(to: CGPoint(x: 628, y: 304))
+            pen.addCurve(to: CGPoint(x: 674, y: 470), control1: CGPoint(x: 656, y: 340), control2: CGPoint(x: 678, y: 400))
+            pen.addCurve(to: CGPoint(x: 512, y: 872), control1: CGPoint(x: 664, y: 640), control2: CGPoint(x: 532, y: 800))
+            pen.closeSubpath()
+            ctx.clip(to: pen)
+            for side: CGFloat in [-1, 1] {
+                let edge = 512 + side * 76
+                ctx.fill(Path(CGRect(x: side < 0 ? 312 : 512, y: 200, width: 200, height: 700)),
+                         with: .color(Color(hex: side < 0 ? 0xDDB451 : 0x8F6C22)))
+                var face = Path()
+                face.addLines([CGPoint(x: 512, y: 200), CGPoint(x: edge, y: 200),
+                               CGPoint(x: edge, y: 330), CGPoint(x: 512, y: 900)])
+                ctx.fill(face, with: .color(Color(hex: side < 0 ? 0xF6DE9C : 0xC49A36)))
+            }
+            ctx.blendMode = .destinationOut
+            ctx.fill(Path(CGRect(x: 396, y: 293, width: 232, height: 14)), with: .color(.black))
+            for (x, start, end): (CGFloat, CGFloat, CGFloat) in [
+                (396, 436, 500), (452, 388, 548), (512, 330, 900), (572, 388, 548), (628, 436, 500)
+            ] {
+                var slit = Path()
+                slit.move(to: CGPoint(x: x, y: start))
+                slit.addLine(to: CGPoint(x: x, y: end))
+                ctx.stroke(slit, with: .color(.black), style: StrokeStyle(lineWidth: 26, lineCap: .round))
             }
         }
-        .font(.system(size: 15))
-        .foregroundStyle(Theme.text2)
-        .multilineTextAlignment(.center)
+        .aspectRatio(324 / 636, contentMode: .fit)
     }
 }
 
-// MARK: - Hold button
+private struct VoiceMark: View {
+    let listening: Bool
+    let level: Float
+    let reduceMotion: Bool
+    var compact = false
 
-struct HoldButton: View {
+    private var meter: CGFloat {
+        listening && !reduceMotion ? CGFloat(min(1, max(0, level))) : 0
+    }
+
+    var body: some View {
+        HStack(spacing: 5) {
+            wave().scaleEffect(x: -1)
+            if listening {
+                RoundedRectangle(cornerRadius: 4).frame(width: 19, height: 19)
+            } else {
+                VoiceNib().frame(width: 19, height: 38)
+            }
+            wave()
+        }
+        .foregroundStyle(listening ? Theme.primaryFg : Theme.gold)
+        .animation(reduceMotion ? nil : .easeOut(duration: 0.1), value: meter)
+        .accessibilityHidden(true)
+    }
+
+    private func wave() -> some View {
+        let peaks: [CGFloat] = compact ? [7, 17, 11, 4] : [6, 14, 9, 21, 11, 4]
+        return HStack(spacing: 2) {
+            ForEach(peaks.indices, id: \.self) { i in
+                Capsule()
+                    .opacity(1 - Double(i) * 0.08)
+                    .frame(width: 2, height: peaks[i] * (listening ? 0.45 + meter * 1.25 : 1))
+            }
+        }
+    }
+}
+
+private struct CancelTarget {
+    let row: CGSize
+    var rightToLeft = false
+    let gap: CGFloat = 12
+    var width: CGFloat { min(144, max(104, row.width * 0.34)) }
+    var key: CGFloat { max(0, row.width - gap - width) }
+
+    func contains(_ point: CGPoint) -> Bool {
+        var start = key + gap
+        if rightToLeft { start = -width - gap }
+        return CGRect(x: start, y: 0, width: width, height: row.height).contains(point)
+    }
+}
+
+private struct RecorderBar: View {
     @Bindable var model: DictationModel
-    var size: CGFloat = 200
-    /// Resets by itself when the system cancels the touch (permission alert, call, Control Center).
-    @GestureState private var pressed = false
+    let edit: () -> Void
+    @GestureState private var touch: CGPoint?
+    @Environment(\.layoutDirection) private var direction
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         let listening = model.status == .listening
-        ZStack {
-            // Glow that follows the voice.
-            Circle()
-                .fill(Theme.gold.opacity(0.16))
-                .frame(width: size, height: size)
-                .scaleEffect(listening ? 1.08 + CGFloat(model.level) * 0.35 : 1)
-                .opacity(listening ? 1 : 0)
-                .animation(.easeOut(duration: 0.12), value: model.level)
-            Circle()
-                .fill(listening ? Theme.gold : Theme.surface2)
-                .overlay(Circle().strokeBorder(listening ? Theme.goldHi : Theme.goldLine, lineWidth: 2))
-                .frame(width: size, height: size)
-                .shadow(color: .black.opacity(0.5), radius: 16, y: 8)
-            Image(systemName: listening ? "waveform" : "mic.fill")
-                .font(.system(size: size * 0.32, weight: .medium))
-                .foregroundStyle(listening ? Theme.primaryFg : Theme.gold)
-                .symbolEffect(.variableColor.iterative, isActive: listening)
-        }
-        .scaleEffect(pressed ? 0.96 : 1)
-        .animation(.spring(response: 0.25, dampingFraction: 0.7), value: pressed)
-        .animation(.easeInOut(duration: 0.2), value: model.status)
-        .contentShape(Circle())
-        .gesture(
-            DragGesture(minimumDistance: 0)
-                .updating($pressed) { _, state, _ in state = true }
-        )
-        .onChange(of: pressed) { _, isDown in
-            if isDown { model.press() } else { model.release() }
-        }
-        .onDisappear { if pressed { model.release() } }
-        .accessibilityElement()
-        .accessibilityAddTraits(.isButton)
-        .accessibilityLabel(listening ? "Stop and write" : "Dictate")
-        .accessibilityHint(listening ? "Writes the current recording." : "Starts listening. Activate again to write what you said.")
-        .accessibilityIdentifier("silas.hold")
-        .accessibilityAction { model.toggle() }
-        .overlay(alignment: .trailing) {
-            if listening {
-                Button {
-                    model.cancel()
-                } label: {
-                    Image(systemName: "xmark")
-                        .font(.system(size: 15, weight: .bold))
-                        .foregroundStyle(Theme.text2)
-                        .frame(width: 44, height: 44)
-                        .background(Circle().fill(Theme.surface2))
-                        .overlay(Circle().strokeBorder(Theme.lineStrong))
+        let held = listening && !model.handsFree
+        GeometryReader { area in
+            let target = CancelTarget(row: area.size, rightToLeft: direction == .rightToLeft)
+            let cancel = held && touch.map(target.contains) == true
+            HStack(spacing: target.gap) {
+                HStack(spacing: target.key < 200 ? 6 : 12) {
+                    VoiceMark(listening: listening, level: listening && !reduceMotion ? model.level : 0,
+                              reduceMotion: reduceMotion, compact: target.key < 200)
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text(held ? "Release" : listening ? "Stop" : "Record")
+                            .font(.title3.weight(.semibold))
+                        Text(listening ? "to write" : "Tap or hold")
+                            .font(.caption.weight(.medium))
+                            .foregroundStyle(listening ? Theme.primaryFg : Theme.text2)
+                    }
                 }
-                .offset(x: 56)
-                .accessibilityLabel("Cancel")
-                .keyboardShortcut(.escape, modifiers: [])
+                    .padding(.horizontal, 13)
+                    .frame(width: target.key, height: area.size.height)
+                    .foregroundStyle(listening ? Theme.primaryFg : Theme.goldInk)
+                    .background(Capsule().fill(listening ? Theme.goldInk : Theme.surface2))
+                    .overlay(Capsule().strokeBorder(listening ? Theme.goldHi : Theme.gold, lineWidth: 1.5))
+                    .contentShape(Rectangle())
+                    .gesture(DragGesture(minimumDistance: 0)
+                        .updating($touch) { value, state, _ in state = value.location }
+                        .onEnded { value in
+                            if model.status == .listening && !model.handsFree && target.contains(value.location) { model.cancel() }
+                        })
+                    .onChange(of: touch != nil) { _, down in
+                        if down { model.press() } else { model.release() }
+                    }
+                    .onDisappear { if touch != nil { model.release() } }
+                    .accessibilityElement()
+                    .accessibilityAddTraits(.isButton)
+                    .accessibilityLabel(listening ? "Stop and write" : "Record")
+                    .accessibilityHint(listening ? "Writes the recording." : "Tap to start or hold to speak. Slide to Cancel while holding.")
+                    .accessibilityIdentifier("silas.hold")
+                    .accessibilityAction { model.toggle() }
+                if listening {
+                    Button { model.cancel() } label: {
+                        Text("Cancel")
+                            .frame(width: target.width, height: area.size.height)
+                            .foregroundStyle(cancel ? Theme.primaryFg : Theme.red)
+                            .background(Capsule().fill(cancel ? Theme.red : Theme.surface2))
+                    }
+                    .keyboardShortcut(.escape, modifiers: [])
+                } else {
+                    Button(action: edit) {
+                        Label(model.text.isEmpty ? "Type" : "Edit", systemImage: "keyboard")
+                            .frame(width: target.width, height: area.size.height)
+                            .background(Capsule().fill(Theme.surface2))
+                    }
+                    .accessibilityIdentifier("silas.type")
+                }
             }
+            .buttonStyle(.plain)
+            .font(.headline)
+            .dynamicTypeSize(...DynamicTypeSize.xxLarge)
+            .lineLimit(1).minimumScaleFactor(0.78)
         }
+        .frame(height: 68)
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("silas.status")
     }
 }
 
@@ -293,8 +369,15 @@ struct StatusLine: View {
 
     var body: some View {
         VStack(spacing: 8) {
-            statusBadge.multilineTextAlignment(.center)
+            if !model.canRecord {
+                statusBadge.multilineTextAlignment(.center)
+            } else if model.keyboardSession {
+                Text("Keyboard session").font(.subheadline).foregroundStyle(Theme.text2)
+            }
 
+            if model.status == .listening && !model.handsFree {
+                Label("Slide to Cancel", systemImage: "arrow.forward").font(.subheadline).foregroundStyle(Theme.text2)
+            }
             switch model.status {
             case .loading, .writing:
                 ProgressView().controlSize(.large).tint(Theme.goldHi)
@@ -362,8 +445,7 @@ struct TranscriptCard: View {
     @Bindable var model: DictationModel
     @Environment(\.openURL) private var openURL
     var compact = false
-    var focusChanged: (Bool) -> Void = { _ in }
-    @FocusState private var editing: Bool
+    @FocusState.Binding var editing: Bool
     @State private var preview: SpokenFormatting?
 
     private var canExport: Bool {
@@ -463,7 +545,6 @@ struct TranscriptCard: View {
         .padding(.vertical, compact ? 4 : 16)
         .card()
         .onChange(of: editing) { _, now in
-            focusChanged(now)
             if !now { model.commitEdit() }
         }
         .onChange(of: model.selectedID) { preview = nil }
