@@ -276,6 +276,8 @@ private struct RecorderBar: View {
 
 struct StatusLine: View {
     @Bindable var model: DictationModel
+    private struct DiscardRequest: Identifiable { let id: [UUID] }
+    @State private var discard: DiscardRequest?
 
     @ViewBuilder private var statusBadge: some View {
         if model.status == .ready && !model.canRecord {
@@ -356,9 +358,28 @@ struct StatusLine: View {
                             .font(.system(size: 14)).foregroundStyle(Theme.red)
                         HStack(spacing: 10) {
                             Button("Try again") { model.retryFailedClip() }
-                                .buttonStyle(SecondaryButton())
-                            Button("Discard", role: .destructive) { model.discardFailedClip() }
-                                .buttonStyle(SecondaryButton())
+                                .buttonStyle(PrimaryButton())
+                            Button {
+                                discard = DiscardRequest(id: model.failedClipIDs)
+                            } label: {
+                                Text("Discard…").foregroundStyle(Theme.red)
+                                    .frame(minWidth: 44, minHeight: 48)
+                                    .contentShape(Rectangle())
+                            }
+                            .accessibilityIdentifier("silas.discard")
+                        }
+                        .dynamicTypeSize(...DynamicTypeSize.xxLarge)
+                        .disabled(model.status != .ready)
+                        .alert(item: $discard) { request in
+                            let count = request.id.count
+                            return Alert(
+                                title: Text(count == 1 ? "Delete recording?" : "Delete \(count) recordings?"),
+                                message: Text("This can't be undone."),
+                                primaryButton: .destructive(Text("Delete")) {
+                                    model.discardFailedClip(matching: request.id)
+                                },
+                                secondaryButton: .cancel()
+                            )
                         }
                     }
                 } else if let notice = model.notice {
