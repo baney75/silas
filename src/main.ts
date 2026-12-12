@@ -1,5 +1,5 @@
 import "./styles.css";
-import { api, errorText, inTauri, on } from "./api";
+import { api, errorText, inTauri, on, type ModelProgress } from "./api";
 import { mountDictionary } from "./dictionary";
 import { mountHistory } from "./history";
 import { mountHome } from "./home";
@@ -26,11 +26,11 @@ import {
 import { clear, h, icon, logo, toast } from "./ui";
 
 export type Route = "home" | "history" | "dictionary" | "model" | "settings";
-export type Navigate = (r: Route) => void;
+export type Navigate = (r: Route, editId?: string) => void;
 
-const routes: Array<{ id: Route; label: string; icon: string; mount: (root: HTMLElement, go: Navigate) => () => void }> = [
+const routes: Array<{ id: Route; label: string; icon: string; mount: (root: HTMLElement, go: Navigate, editId?: string) => () => void }> = [
   { id: "home", label: "Home", icon: "home", mount: mountHome },
-  { id: "history", label: "History", icon: "history", mount: mountHistory },
+  { id: "history", label: "History", icon: "history", mount: (root, _, id) => mountHistory(root, id) },
   { id: "dictionary", label: "Dictionary", icon: "book", mount: mountDictionary },
   { id: "model", label: "Model", icon: "model", mount: mountModels },
   { id: "settings", label: "Settings", icon: "settings", mount: mountSettings },
@@ -66,6 +66,20 @@ async function boot() {
   if (!store.settings.onboarded) onboarding();
   else if (needsAccess()) onboarding("permissions");
   else shell();
+}
+
+export function modelProgress(p: ModelProgress) {
+  store.progress[p.id] = p;
+  notify("progress");
+  if (p.stage === "done" || p.stage === "error") {
+    if (p.stage === "error") toast(p.message ?? "The model download failed.", "error", 6000);
+    window.setTimeout(() => {
+      if (store.progress[p.id] === p) delete store.progress[p.id];
+      notify("progress");
+    }, p.stage === "done" ? 600 : 8000);
+    void refreshModels();
+    void refreshState();
+  }
 }
 
 function wireEvents() {
@@ -122,19 +136,7 @@ function wireEvents() {
     void refreshDict();
     void refreshStats();
   });
-  void on("model-progress", (p) => {
-    store.progress[p.id] = p;
-    notify("progress");
-    if (p.stage === "done" || p.stage === "error") {
-      if (p.stage === "error") toast(p.message ?? "The model download failed.", "error", 6000);
-      window.setTimeout(() => {
-        if (store.progress[p.id]?.stage === p.stage) delete store.progress[p.id];
-        notify("progress");
-      }, p.stage === "done" ? 600 : 8000);
-      void refreshModels();
-      void refreshState();
-    }
-  });
+  void on("model-progress", modelProgress);
   void on("benchmark-progress", (progress) => {
     store.bench = { running: true, progress, error: null };
     notify("benchmark");
@@ -242,14 +244,14 @@ function shell() {
     clear(status, h("span", { class: "dot" }), h("span", null, statusText[s.status]));
   }
 
-  function go(r: Route) {
+  function go(r: Route, editId?: string) {
     current = r;
     unmount?.();
     view.replaceChildren();
     view.scrollTop = 0;
     const page = h("div", { class: `page page-${r}` });
     view.append(page);
-    unmount = routes.find((x) => x.id === r)!.mount(page, go);
+    unmount = routes.find((x) => x.id === r)!.mount(page, go, editId);
     drawNav();
   }
 
