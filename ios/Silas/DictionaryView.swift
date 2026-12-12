@@ -11,6 +11,12 @@ struct DictionaryView: View {
     @State private var newTo = ""
     @State private var newFiller = ""
 
+    @Environment(\.dynamicTypeSize) private var typeSize
+
+    private var fields: AnyLayout {
+        typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 12)) : AnyLayout(HStackLayout())
+    }
+
     private var dict: PersonalDictionary { model.dictionary }
 
     var body: some View {
@@ -45,12 +51,12 @@ struct DictionaryView: View {
             }
 
             Section {
-                HStack {
-                    TextField("heard", text: $newFrom)
+                fields {
+                    TextField("Heard", text: $newFrom)
                         .textInputAutocapitalization(.never)
                         .autocorrectionDisabled()
-                    Image(systemName: "arrow.right").foregroundStyle(Theme.text3)
-                    TextField("write", text: $newTo)
+                    Image(systemName: typeSize.isAccessibilitySize ? "arrow.down" : "arrow.right").foregroundStyle(Theme.text3)
+                    TextField("Write", text: $newTo)
                         .textInputAutocapitalization(.never)
                         .autocorrectionDisabled()
                         .onSubmit(addCorrection)
@@ -58,11 +64,11 @@ struct DictionaryView: View {
                         .disabled(newFrom.isEmpty || newTo.isEmpty)
                 }
                 ForEach(dict.corrections, id: \.from) { c in
-                    HStack {
+                    fields {
                         Text(c.from).foregroundStyle(Theme.text2)
-                        Image(systemName: "arrow.right").font(.system(size: 12)).foregroundStyle(Theme.text3)
+                        Image(systemName: typeSize.isAccessibilitySize ? "arrow.down" : "arrow.right").font(.system(size: 12)).foregroundStyle(Theme.text3)
                         Text(c.to).foregroundStyle(Theme.text)
-                        Spacer()
+                        if !typeSize.isAccessibilitySize { Spacer() }
                         if c.count > 0 {
                             Text("\(c.count)×").font(.system(size: 13)).foregroundStyle(Theme.text3)
                         }
@@ -72,12 +78,12 @@ struct DictionaryView: View {
             } header: {
                 Text("Corrections")
             } footer: {
-                Text("When Silas hears the left side, it writes the right side.")
+                Text("Enter what Silas heard, then what it should write.")
             }
 
             Section {
-                HStack {
-                    TextField("A name or word, spelled your way", text: $newTerm)
+                fields {
+                    TextField("Word or name", text: $newTerm)
                         .textInputAutocapitalization(.never)
                         .autocorrectionDisabled()
                         .onSubmit(addTerm)
@@ -95,8 +101,8 @@ struct DictionaryView: View {
             }
 
             Section {
-                HStack {
-                    TextField("A filler to drop", text: $newFiller)
+                fields {
+                    TextField("Filler", text: $newFiller)
                         .textInputAutocapitalization(.never)
                         .autocorrectionDisabled()
                         .onSubmit(addFiller)

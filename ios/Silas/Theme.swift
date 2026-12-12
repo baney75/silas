@@ -75,7 +75,8 @@ struct PrimaryButton: ButtonStyle {
 
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
-            .font(.system(size: 17, weight: .semibold))
+            .font(.body.weight(.semibold))
+            .dynamicTypeSize(...DynamicTypeSize.xxLarge)
             .foregroundStyle(Theme.primaryFg)
             .padding(.horizontal, 20)
             .frame(minHeight: 48)
