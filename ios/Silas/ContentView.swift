@@ -93,10 +93,10 @@ struct WideLayout: View {
                     VStack(spacing: 24) {
                         Header(model: model, showHistory: false)
                         if !editing || model.status == .listening {
-                            VStack(spacing: 14) {
+                            VStack(spacing: 0) {
                                 StatusLine(model: model)
                                 if model.canRecord {
-                                    HoldButton(model: model, size: 144)
+                                    HoldButton(model: model, size: 200)
                                     Hint(model: model)
                                 }
                             }
@@ -288,8 +288,10 @@ struct HoldButton: View {
 
     var body: some View {
         let listening = model.status == .listening
-        VoiceKey(size: size, listening: listening, level: listening && !reduceMotion ? CGFloat(model.level) : 0,
-                 reduceMotion: reduceMotion)
+        // Keep the tablet's full 200 pt touch region around a smaller inked key.
+        VoiceKey(size: min(size, 144), listening: listening,
+                 level: listening && !reduceMotion ? CGFloat(model.level) : 0, reduceMotion: reduceMotion)
+            .frame(height: size)
             .scaleEffect(!reduceMotion && pressed ? 0.975 : 1)
             .animation(reduceMotion ? nil : .easeOut(duration: 0.12), value: pressed)
             .contentShape(Capsule())
@@ -488,7 +490,7 @@ struct TranscriptCard: View {
                             .padding(.leading, 5)
                             .accessibilityIdentifier("silas.preview")
                     }
-                    .defaultScrollAnchor(.bottom)
+                    .defaultScrollAnchor(model.preview.isEmpty ? .top : .bottom)
                 } else {
                     if model.emptySetup && !editing {
                         Label("Type instead", systemImage: "square.and.pencil")
@@ -638,6 +640,7 @@ struct HistoryList: View {
         VStack(alignment: .leading, spacing: 0) {
             if !inSheet {
                 Text("HISTORY")
+                    .foregroundStyle(Theme.text2)
                     .sectionLabel()
                     .padding(.horizontal, 24)
                     .padding(.top, 24)
@@ -646,7 +649,7 @@ struct HistoryList: View {
             if model.history.isEmpty {
                 Text("Your dictations will show up here.")
                     .font(.system(size: 16))
-                    .foregroundStyle(Theme.text3)
+                    .foregroundStyle(Theme.text2)
                     .padding(.horizontal, 24)
                     .padding(.top, inSheet ? 16 : 0)
                 Spacer()

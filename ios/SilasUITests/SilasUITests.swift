@@ -64,6 +64,9 @@ final class SilasUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["Speak. Silas writes."].exists)
         let idle = mic.frame
         XCTAssertGreaterThan(idle.width, idle.height * 1.3, "The nib and its wave need a wide key")
+        if app.frame.width >= 768 {
+            XCTAssertGreaterThanOrEqual(idle.height, 200, "Keep the original iPad hit region")
+        }
         keep("allowed")
         mic.tap()
         let cancel = app.buttons["Cancel"]
