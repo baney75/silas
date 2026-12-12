@@ -3,7 +3,7 @@
 // the text comes back through the App Group container, where the keyboard inserts it with
 // `textDocumentProxy`. The pasteboard is never used.
 //
-// Each file has one writer, so the two processes never race on the same bytes:
+// The app and extension coordinate updates to pending.json. The other files have one writer:
 //   session.json  the app:      is a session on, is it listening or writing, a heartbeat
 //   request.json  the keyboard: start or stop, with a fresh id per tap, and the dictation and
 //                 field it belongs to
@@ -100,25 +100,31 @@ public struct Handoff {
 
     private func url(_ name: String) -> URL { directory.appendingPathComponent(name) }
 
-    private func read<T: Decodable>(_ name: String) -> T? {
-        guard let data = try? Data(contentsOf: url(name)) else { return nil }
+    private func read<T: Decodable>(_ file: URL) -> T? {
+        guard let data = try? Data(contentsOf: file) else { return nil }
         let d = JSONDecoder()
         d.dateDecodingStrategy = .iso8601
         return try? d.decode(T.self, from: data)
     }
 
-    private func write<T: Encodable>(_ value: T, _ name: String) {
+    private func write<T: Encodable>(_ value: T, _ file: URL) {
         try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         let e = JSONEncoder()
         e.dateEncodingStrategy = .iso8601
         guard let data = try? e.encode(value) else { return }
-        try? data.write(to: url(name), options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+        try? data.write(to: file, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+    }
+
+    /// Publication and read-then-remove must be mutually exclusive across processes.
+    /// Keep notifications and the actual insertion outside this short operation.
+    private func withPending(_ access: (URL) -> Void) {
+        NSFileCoordinator().coordinate(writingItemAt: url("pending.json"), options: [], error: nil, byAccessor: access)
     }
 
     // MARK: App side
 
     public func setSession(_ session: Session) {
-        write(session, "session.json")
+        write(session, url("session.json"))
         DarwinNotify.post(Self.changed)
     }
 
@@ -130,23 +136,23 @@ public struct Handoff {
     /// the keyboard dictation it answers; without one the keyboard types it only when asked.
     public func publish(_ text: String, id: UUID = UUID(), date: Date = Date(), dictation: UUID? = nil) {
         let t = Text(id: id, text: text, date: date, dictation: dictation)
-        write(t, "pending.json")
-        write(t, "last.json")
+        write(t, url("last.json"))
+        withPending { write(t, $0) }
         DarwinNotify.post(Self.changed)
     }
 
     /// Keep "type last again" current without inserting anything.
     public func setLast(_ text: String, date: Date = Date()) {
-        write(Text(text: text, date: date), "last.json")
+        write(Text(text: text, date: date), url("last.json"))
     }
 
-    public var request: Request? { read("request.json") }
+    public var request: Request? { read(url("request.json")) }
 
     // MARK: Keyboard side
 
     /// The session as the keyboard should show it: `.off` when the heartbeat is stale.
     public func session(now: Date = Date()) -> Session {
-        guard let s: Session = read("session.json") else { return Session(phase: .off, heartbeat: .distantPast) }
+        guard let s: Session = read(url("session.json")) else { return Session(phase: .off, heartbeat: .distantPast) }
         if s.phase != .off && now.timeIntervalSince(s.heartbeat) > Self.staleAfter {
             return Session(phase: .off, heartbeat: s.heartbeat)
         }
@@ -161,19 +167,20 @@ public struct Handoff {
             r.dictation = r.id
             r.document = document
         } else if let on = request {
+            guard on.command != .cancel else { return }
             // A stop names the field it was pressed in: iOS may give the field a new id after the
             // trip to Silas and back. Without one, keep the start's field.
             r.dictation = on.dictation
             r.document = document ?? on.document
         }
-        write(r, "request.json")
+        write(r, url("request.json"))
         if notify { DarwinNotify.post(Self.requested) }
     }
 
     /// Whether the keyboard, now in the field `document`, may type `text` without being asked:
     /// only the answer to its own latest dictation, in the field that dictation started in.
     public static func typesAutomatically(_ text: Text, request: Request?, document: UUID?, now: Date = Date()) -> Bool {
-        guard let d = text.dictation, let r = request, r.dictation == d,
+        guard let d = text.dictation, let r = request, r.command != .cancel, r.dictation == d,
             let doc = document, r.document == doc
         else { return false }
         return now.timeIntervalSince(text.date) < pendingMaxAge
@@ -182,18 +189,24 @@ public struct Handoff {
     /// Take the text waiting to be inserted into the field `document`, at most once. Text for
     /// another field stays for "type last again"; text too old to type is dropped.
     public func takePending(for document: UUID?, now: Date = Date()) -> Text? {
-        guard let t: Text = read("pending.json") else { return nil }
-        if Self.typesAutomatically(t, request: request, document: document, now: now) {
-            try? FileManager.default.removeItem(at: url("pending.json"))
-            return t
+        guard FileManager.default.fileExists(atPath: url("pending.json").path) else { return nil }
+        var claimed: Text?
+        withPending { file in
+            guard let t: Text = read(file) else { return }
+            let eligible = Self.typesAutomatically(t, request: request, document: document, now: now)
+            guard eligible || now.timeIntervalSince(t.date) >= Self.pendingMaxAge else { return }
+            do {
+                try FileManager.default.removeItem(at: file)
+                if eligible { claimed = t }
+            } catch {
+                // Leave delivery to a later refresh if the file could not be claimed.
+                return
+            }
         }
-        if now.timeIntervalSince(t.date) >= Self.pendingMaxAge {
-            try? FileManager.default.removeItem(at: url("pending.json"))
-        }
-        return nil
+        return claimed
     }
 
-    public var last: Text? { read("last.json") }
+    public var last: Text? { read(url("last.json")) }
 }
 
 /// Darwin notifications cross the app/extension boundary without carrying data.
