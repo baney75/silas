@@ -191,13 +191,16 @@ export function mountOnboarding(root: HTMLElement, onDone: () => void, opts: { s
     // A Mac reports denied until the switch actually changes. Keep the guide
     // available even if the user closed it while approving a system prompt.
     const requested = actionable && !granted && asked[kind] !== undefined;
-    const waiting = requested && kind === "microphone" && state !== "denied";
     const slow = requested && Date.now() - asked[kind] > 9000;
+    const waiting = requested && kind === "microphone" && state !== "denied" && !slow;
+    const primary = enabled && (kind !== "accessibility" || store.state.permissions.microphone === "granted");
     const hint =
       kind === "accessibility"
-        ? "Follow the guide to add Silas in Settings."
-        : "Click Allow in the macOS prompt. If no prompt appears, turn on Silas in the Microphone list that opened.";
-    const label = kind === "accessibility" || state === "denied" ? "Open Settings" : "Allow";
+        ? "Use the guide to add Silas in Accessibility."
+        : waiting
+          ? "Click Allow in the macOS prompt."
+          : "In Microphone settings, turn on Silas.";
+    const label = kind === "accessibility" || state === "denied" || slow ? "Open Settings" : "Allow";
     return h(
       "div",
       { class: `perm${granted ? " ok" : ""}${enabled || granted ? "" : " later"}` },
@@ -206,12 +209,12 @@ export function mountOnboarding(root: HTMLElement, onDone: () => void, opts: { s
         "div",
         { class: "perm-text" },
         h("strong", null, title),
-        h("p", null, waiting || (requested && kind === "accessibility") ? hint : why),
+        h("p", null, requested || (kind === "microphone" && state === "denied") ? hint : why),
         slow && kind === "accessibility"
           ? h(
               "p",
               { class: "perm-fix" },
-              "Reset removes the entry and restarts Silas. ",
+              "Already on? Reset removes the entry and restarts Silas. ",
               h(
                 "button",
                 {
@@ -237,12 +240,13 @@ export function mountOnboarding(root: HTMLElement, onDone: () => void, opts: { s
           : h(
               "button",
               {
-                class: `btn ${enabled ? "btn-primary" : "btn-ghost"} btn-sm`,
+                class: `btn ${primary ? "btn-primary" : "btn-ghost"} btn-sm`,
+                "aria-label": label === "Open Settings" ? `${label} for ${title}` : null,
                 type: "button",
                 disabled: enabled ? null : true,
                 "data-autofocus": enabled ? true : null,
                 onclick: async () => {
-                  asked[kind] = Date.now();
+                  if (kind !== "microphone" || !requested) asked[kind] = Date.now();
                   lastPermKey = permKey();
                   draw();
                   await api.openPermission(kind);
@@ -320,7 +324,9 @@ export function mountOnboarding(root: HTMLElement, onDone: () => void, opts: { s
         { class: "onb-body" },
         all
           ? "Microphone and keyboard access are on."
-          : repair && p.microphone === "unknown" && p.accessibility === "granted"
+          : !micOk && p.accessibility !== "granted" && (p.microphone === "denied" || asked.microphone !== undefined)
+            ? "Turn on Microphone first, then add Silas in Accessibility."
+          : repair && p.microphone === "unknown" && p.accessibility === "granted" && asked.microphone === undefined
             ? "Silas hasn't been allowed to use the microphone yet. Click Allow, then Allow in the macOS prompt."
             : repair
               ? "Check the missing permission below."
