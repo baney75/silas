@@ -54,6 +54,7 @@ final class SilasUITests: XCTestCase {
         let settings = app.buttons["silas.settings.mic"]
         XCTAssertTrue(settings.waitForExistence(timeout: 5))
         unavailable(app)
+        XCTAssertEqual(app.textViews["silas.transcript"].label, "Type instead")
         keep("denied")
         settings.tap()
         unavailable(app)
@@ -204,9 +205,12 @@ final class SilasUITests: XCTestCase {
         if prefix == "short-" {
             // Three title3 lines, spacing and text container insets.
             XCTAssertGreaterThanOrEqual(field.frame.height, 104)
-            for name in ["silas.undo", "Copy", "Share", "Save to Obsidian"] {
-                XCTAssertTrue(app.buttons[name].isHittable, name)
-            }
+        }
+        for name in ["silas.undo", "Copy", "Share", "Save to Obsidian"] {
+            let button = app.buttons[name]
+            XCTAssertTrue(button.isHittable, name)
+            XCTAssertGreaterThanOrEqual(button.frame.width, 44, name)
+            XCTAssertGreaterThanOrEqual(button.frame.height, 44, name)
         }
         keep(prefix + "formatted")
         app.buttons["silas.undo"].tap()

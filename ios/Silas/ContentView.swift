@@ -438,6 +438,7 @@ struct TranscriptCard: View {
                         .lineSpacing(5)
                         .scrollContentBackground(.hidden)
                         .focused($editing)
+                        .accessibilityLabel(model.emptySetup ? "Type instead" : "Transcript")
                         .accessibilityIdentifier("silas.transcript")
                 }
             }
@@ -524,11 +525,13 @@ struct TranscriptCard: View {
                 model.undoFormatting()
             } label: {
                 Label("Undo", systemImage: "arrow.uturn.backward").frame(minWidth: 44, minHeight: 44)
+                    .contentShape(Rectangle())
             }
             .accessibilityIdentifier("silas.undo")
         } else if let id = model.selectedID, let edit = SpokenFormatting(id: id, text: model.text) {
             Button { preview = edit } label: {
                 Label("Format", systemImage: "textformat").frame(minWidth: 44, minHeight: 44)
+                    .contentShape(Rectangle())
             }
             .accessibilityIdentifier("silas.format")
             .accessibilityHint("Preview spoken punctuation and line breaks.")
@@ -540,18 +543,20 @@ struct TranscriptCard: View {
             model.copy()
         } label: {
             Label("Copy", systemImage: "doc.on.doc")
+                .frame(width: 44, height: 44)
+                .contentShape(Rectangle())
         }
         .font(.system(size: 21, weight: .medium))
-        .frame(width: 44, height: 44)
     }
 
     private var shareButton: some View {
         ShareLink(item: model.text) {
             Label("Share", systemImage: "square.and.arrow.up")
+                .frame(width: 44, height: 44)
+                .contentShape(Rectangle())
         }
         .labelStyle(.iconOnly)
         .font(.system(size: 21, weight: .medium))
-        .frame(width: 44, height: 44)
         .simultaneousGesture(TapGesture().onEnded { model.commitEdit() })
     }
 
@@ -565,10 +570,11 @@ struct TranscriptCard: View {
         } label: {
             Label("Save to Obsidian", systemImage: "square.and.arrow.down")
                 .help("Save to Obsidian")
+                .frame(width: 44, height: 44)
+                .contentShape(Rectangle())
         }
         .labelStyle(.iconOnly)
         .font(.system(size: 21, weight: .medium))
-        .frame(width: 44, height: 44)
     }
 }
 
