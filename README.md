@@ -75,7 +75,9 @@ channel later in Settings › Updates.
 ### First run
 
 1. Silas opens a short setup. The speech model (485 MB) starts downloading right away.
-2. On macOS, click **Allow** for **Microphone**, then turn on Silas under **Accessibility**.
+2. On macOS, click **Allow** for **Microphone**, then **Open Settings** beside **Keyboard control**.
+   Before macOS 27.3, drag Silas from the guide into the list and turn it on. On macOS 27.3
+   or later, use **Add** in Settings to choose Silas and review which apps it can control.
    Silas moves on by itself once both are on. Windows asks for nothing. On Linux the installer
    already granted keyboard access; if setup says it can't see your key, log out and back in once.
 3. Try it in the practice box. When you see **Ready**, hold the key, say a sentence and let go.
@@ -232,7 +234,7 @@ secrets. See [docs/channels.md](docs/channels.md) and [docs/signing.md](docs/sig
 
 | Problem | Fix |
 | --- | --- |
-| Holding the key does nothing (macOS) | Click Fix Permission on the Silas home screen, then allow Silas when macOS asks. By hand: System Settings › Privacy & Security › Accessibility, select Silas, click the minus button, click plus and add Silas from Applications, then turn on its switch. Turning the switch off and on doesn't help. |
+| Holding the key does nothing (macOS) | On Home, click **Open Settings** and follow the guide. If Silas already looks enabled, **Fix Permission** clears its old entry and restarts Silas. Allow access again when macOS asks. |
 | Words are typed into the wrong place | Silas types where the dictation started. Click into the field before you hold the key. |
 | Nothing is typed into a Wayland app (Linux) | Hyprland and Sway work as they are. On GNOME or KDE, install `ydotool`. |
 | The AppImage won't start (Linux) | Install your distro's FUSE 2 package (`libfuse2` or `fuse2`). |

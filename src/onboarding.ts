@@ -159,14 +159,16 @@ export function mountOnboarding(root: HTMLElement, onDone: () => void, opts: { s
     const granted = state === "granted";
     // On Linux there is nothing to click: the installer's udev rule grants keyboard access.
     const actionable = kind !== "input";
-    // A denied permission isn't pending: show the button that opens its Settings pane.
-    const waiting = actionable && !granted && state !== "denied" && asked[kind] !== undefined;
-    const slow = waiting && Date.now() - asked[kind] > 9000;
+    // A Mac reports denied until the switch actually changes. Keep the guide
+    // available even if the user closed it while approving a system prompt.
+    const requested = actionable && !granted && asked[kind] !== undefined;
+    const waiting = requested && kind === "microphone" && state !== "denied";
+    const slow = requested && Date.now() - asked[kind] > 9000;
     const hint =
       kind === "accessibility"
-        ? "Drag Silas from the floating guide into the Accessibility list (or switch it on). If macOS asks, enter your password. Silas comes back here by itself."
+        ? "Follow the guide to add Silas in Settings."
         : "Click Allow in the macOS prompt. If no prompt appears, turn on Silas in the Microphone list that opened.";
-    const label = state === "denied" && kind === "microphone" ? "Open Settings" : "Allow";
+    const label = kind === "accessibility" || state === "denied" ? "Open Settings" : "Allow";
     return h(
       "div",
       { class: `perm${granted ? " ok" : ""}${enabled || granted ? "" : " later"}` },
@@ -175,12 +177,12 @@ export function mountOnboarding(root: HTMLElement, onDone: () => void, opts: { s
         "div",
         { class: "perm-text" },
         h("strong", null, title),
-        h("p", null, waiting ? hint : why),
+        h("p", null, waiting || (requested && kind === "accessibility") ? hint : why),
         slow && kind === "accessibility"
           ? h(
               "p",
               { class: "perm-fix" },
-              "Already switched on? macOS sometimes keeps an old entry. ",
+              "Already on? Clear the old Silas entry. ",
               h(
                 "button",
                 {
@@ -192,7 +194,7 @@ export function mountOnboarding(root: HTMLElement, onDone: () => void, opts: { s
                     draw();
                   },
                 },
-                "Reset it and ask again",
+                "Reset permission",
               ),
             )
           : null,
@@ -277,15 +279,15 @@ export function mountOnboarding(root: HTMLElement, onDone: () => void, opts: { s
           : repair && p.microphone === "unknown" && p.accessibility === "granted"
             ? "Silas hasn't been allowed to use the microphone yet. Click Allow, then Allow in the macOS prompt."
             : repair
-              ? "macOS turned off a permission Silas needs, usually after an update. Allow it once more."
+              ? "Check the missing permission below."
             : "Allow each one when asked. Silas moves on by itself when both are on.",
       ),
       h(
         "div",
         { class: "perm-list" },
-        permRow("Microphone", "So Silas can hear you. Audio never leaves this computer.", p.microphone, "microphone", true),
+        permRow("Microphone", "Your voice stays on this Mac.", p.microphone, "microphone", true),
         permRow(
-          "Accessibility",
+          "Keyboard control",
           "So Silas can notice your hotkey and type into other apps.",
           p.accessibility,
           "accessibility",

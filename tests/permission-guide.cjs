@@ -1,0 +1,77 @@
+// From the repo root, with Playwright and its Chromium available:
+// node tests/permission-guide.cjs
+const assert = require("node:assert/strict");
+const { chromium } = require("playwright");
+const { buildSync } = require("esbuild");
+
+const files = buildSync({
+  stdin: { resolveDir: process.cwd(), contents: `
+    import { api } from "./src/api";
+    const get = api.getState;
+    window.calls = [];
+    window.permissions = {microphone:location.search.includes("both") ? "denied" : "granted",accessibility:"denied"};
+    api.getState = async () => ({...await get(), permissions:{...window.permissions}});
+    api.openPermission = async kind => { window.calls.push(kind) };
+    api.resetAccessibility = async () => { window.calls.push("reset") };
+    api.fixAccessibility = async () => { window.calls.push("fix") };
+    import("./src/main");
+  ` },
+  bundle: true, write: false, outdir: "bundle", format: "iife",
+}).outputFiles;
+const bundle = ext => files.find(f => f.path.endsWith(ext)).text;
+
+(async () => {
+  const browser = await chromium.launch({ headless: true });
+  try {
+    const page = await browser.newPage({ viewport: { width: 820, height: 560 } });
+    page.setDefaultTimeout(6000);
+    await page.route("**/*", r => r.fulfill({
+      contentType: "text/html",
+      body: `<!doctype html><meta charset=utf-8><style>${bundle(".css")}</style><div id="app"></div><script>${bundle(".js")}</script>`,
+    }));
+    await page.clock.install();
+    await page.goto("http://silas.invalid/?platform=macos");
+    const key = page.locator(".perm").last();
+    const calls = () => page.evaluate(() => window.calls);
+    await key.getByRole("button").click();
+    assert.deepEqual(await calls(), ["accessibility"]);
+    assert.match(await key.innerText(), /guide/i);
+    assert.doesNotMatch(await key.innerText(), /drag/i, "Only the native guide knows whether dragging is supported");
+    const reset = key.getByRole("button", {name: "Reset permission"});
+    assert.equal(await reset.count(), 0);
+    const reopen = key.getByRole("button", {name: "Open Settings"});
+    await reopen.click();
+    await page.clock.fastForward(8_000);
+    assert.equal(await reset.count(), 0);
+    await page.clock.fastForward(3_000);
+    await reset.waitFor();
+    assert.ok(await page.locator(".onb-card").evaluate(b => b.getBoundingClientRect().top >= 0));
+    assert.ok(await reset.evaluate(b => b.getBoundingClientRect().bottom <= innerHeight));
+    assert.deepEqual(await calls(), ["accessibility", "accessibility"]);
+    await reset.click();
+    await page.getByRole("button", {name: "Skip for now"}).click();
+    const banner = page.locator(".banner");
+    await banner.getByRole("button", {name: "Open Settings"}).click();
+    await banner.getByRole("button", {name: "Open Settings"}).click();
+    assert.deepEqual(await calls(), ["accessibility", "accessibility", "reset", "accessibility", "accessibility"]);
+    await banner.getByRole("button", {name: "Fix Permission"}).click();
+    assert.equal((await calls()).at(-1), "fix");
+    await page.evaluate(() => { window.permissions.accessibility = "granted"; });
+    await page.clock.fastForward(1500);
+    await banner.waitFor({ state:"hidden" });
+    await page.goto("http://silas.invalid/?platform=macos&both");
+    await reopen.click();
+    await page.locator(".perm").first().getByRole("button", {name:"Open Settings"}).click();
+    await reopen.click();
+    assert.deepEqual(await calls(), ["accessibility", "microphone", "accessibility"]);
+    await page.evaluate(() => { window.permissions = {microphone:"granted",accessibility:"granted"}; });
+    await page.clock.fastForward(1500);
+    await page.getByText("You're all set").waitFor();
+    await page.clock.fastForward(1000);
+    await page.locator(".recent-list").waitFor();
+    assert.equal(await banner.count(), 0);
+    console.log("Denied Mac: visible guidance, reopen, explicit reset, Home and grant passed");
+  } finally {
+    await browser.close();
+  }
+})().catch(error => { console.error(error); process.exitCode = 1; });

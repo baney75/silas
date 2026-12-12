@@ -121,15 +121,8 @@ export function mountHome(root: HTMLElement, go: Navigate): () => void {
                 // on keeps that build's signature, so only clearing the entry fixes it.
                 ...(s.platform === "macos"
                   ? [
-                      " Click Open Settings and drag Silas from the floating guide into the Accessibility list, then switch it on. If Silas already looks on from an older build, click Fix Permission to clear the old entry and reopen Settings with the guide.",
-                      h("p", { class: "banner-note" }, "Without dragging (or if an old entry stays stuck):"),
-                      h(
-                        "ol",
-                        { class: "banner-steps" },
-                        h("li", null, "Click Open Settings."),
-                        h("li", null, "If Silas is already listed, select it and click minus (-) to remove it."),
-                        h("li", null, "Drag Silas from the floating guide (or click plus (+) and add Silas from Applications), then switch it on."),
-                      ),
+                      " Open Settings and follow the guide to let Silas recognize your hotkey and type.",
+                      h("p", { class: "banner-note" }, "Already on? Fix Permission clears the old Silas entry and restarts Silas."),
                     ]
                   : [` ${s.detail ?? ""}`]),
               ),
@@ -137,8 +130,8 @@ export function mountHome(root: HTMLElement, go: Navigate): () => void {
                 ? h(
                     "span",
                     { class: "banner-actions" },
-                    h("button", { class: "btn btn-primary", type: "button", onclick: () => void api.fixAccessibility() }, "Fix Permission"),
-                    h("button", { class: "btn btn-ghost", type: "button", onclick: () => void api.openPermission("accessibility") }, "Open Settings"),
+                    h("button", { class: "btn btn-primary", type: "button", onclick: () => void api.openPermission("accessibility") }, "Open Settings"),
+                    h("button", { class: "btn btn-ghost", type: "button", onclick: () => void api.fixAccessibility() }, "Fix Permission"),
                   )
                 : null,
             )

@@ -151,36 +151,39 @@ clear it either: it returns the current answer, and the prompt it shows is async
 ([Apple](https://developer.apple.com/documentation/applicationservices/1459186-axisprocesstrustedwithoptions)).
 Removing the row does. So Silas never tells a user to toggle the switch.
 
-When the key listener can't start, the home screen shows "Silas can't hear your key yet" with:
+When the key listener can't start, Home offers two actions.
 
-1. **Fix Permission** (`fix_accessibility`). It reads first and does nothing when Silas is
-   trusted. Otherwise it runs `tccutil reset Accessibility com.baney.silas`, which clears only
-   Silas's own row, and reopens Silas: a shell waits for this process to exit, then
-   `open`s the same bundle with `--after-accessibility-fix`. The new process asks once with
-   `AXIsProcessTrustedWithOptions` (prompt on) and opens Privacy & Security, Accessibility. A dev
-   build with no bundle asks from the running process instead. Each step logs a
-   `silas.permissions` line ("fix: ... reset, relaunching to ask once", "after fix: ...
-   requesting once, opening Settings").
-2. **Open Settings** and numbered steps for doing it by hand: select Silas, click minus to remove
-   it, click plus and add Silas from Applications, turn on its switch.
+1. **Open Settings** shows a guide beside the permission list. Before macOS 27, the list is
+   called Accessibility. On macOS 27.0 through 27.2, it's Device Control and Data Access.
+   Drag Silas into the list or use **Add (+)**, then turn it on. Starting with macOS 27.3,
+   [Apple requires the app picker](https://developer.apple.com/news/?id=oqng0zjk).
+   In System & App Protection Override, use **Add** to select Silas and review which apps it
+   can control. Silas waits for macOS to confirm the grant.
+2. **Fix Permission** (`fix_accessibility`) reads first and does nothing when Silas is
+   trusted. Otherwise it runs `tccutil reset Accessibility com.baney.silas` to clear Silas's
+   own row. A shell waits for this process to exit and opens the same bundle with
+   `--after-accessibility-fix`. The new process asks once with
+   `AXIsProcessTrustedWithOptions` (prompt on) and opens Settings with the guide.
+   A dev build with no bundle asks from the running process instead.
 
-The reset runs only on that click, never at launch. The home screen re-reads the permission
-every second while the banner shows, and the key listener retries every two seconds, so the
-banner clears by itself once access is granted. First-time setup keeps the onboarding path:
-Allow asks once, then opens Settings, and "Reset it and ask again" clears the row there.
+Home checks every second while the banner shows. The key listener retries every two seconds,
+so the banner clears by itself once macOS grants access. During setup, **Open Settings**
+beside **Keyboard control** opens the same guide. If the switch already looks on and access
+is still missing after nine seconds, **Reset permission** clears the stale entry and reopens
+Settings without relaunching Silas.
 
 Accessibility is the gate for the key listener. Silas does not read Input Monitoring.
 
 ## Asking for permissions
 
-Separately from signing, Silas asks as little as it can (`src-tauri/src/permissions.rs`):
+Separately from signing, Silas asks as little as it can (`core/voice/src/permissions.rs`):
 
 - Launch, `get_state` and the onboarding poll only read (`AXIsProcessTrusted`,
   `authorizationStatusForMediaType`). They never show a prompt.
-- A click on Allow reads first. If access is already granted, no system prompt is shown.
+- Both **Allow** and **Open Settings** read first. If access is already granted, no system prompt is shown.
 - Each system prompt is shown at most once per run. A second click while still denied opens
   the Settings pane instead.
-- Fix Permission on the home screen and "Reset it and ask again" in onboarding are the only
+- **Fix Permission** on Home and **Reset permission** during setup are the only
   paths that clear Silas's TCC entry, each on a click and only when the read says Silas is not
   trusted.
 
