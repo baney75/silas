@@ -5,8 +5,8 @@ import { append, clear, fixChip, h, icon, keycap, seconds, timeAgo, toast } from
 // What Silas learned from each teach, kept so it survives re-renders.
 const lessons = new Map<string, LearnResult>();
 
-export function mountHistory(root: HTMLElement): () => void {
-  let editing: string | null = null;
+export function mountHistory(root: HTMLElement, editId?: string): () => void {
+  let editing = editId ?? null;
   let confirmClear = false;
 
   const head = h("div", { class: "page-head" });
@@ -91,9 +91,10 @@ export function mountHistory(root: HTMLElement): () => void {
       };
       area.addEventListener("input", grow);
       const save = async () => {
+        if (saveBtn.disabled) return;
         const next = area.value.trim();
         if (!next || next === text) return cancel();
-        saveBtn.disabled = true;
+        saveBtn.disabled = cancelBtn.disabled = area.readOnly = true;
         try {
           const res = await api.correctHistory(it.id, next);
           lessons.set(it.id, res);
@@ -104,11 +105,13 @@ export function mountHistory(root: HTMLElement): () => void {
           void refreshStats();
           if (res.learned.length) toast(`Learned: ${res.learned.map((c) => `${c.from} → ${c.to}`).join(", ")}`, "learned");
         } catch (e) {
-          saveBtn.disabled = false;
+          saveBtn.disabled = cancelBtn.disabled = area.readOnly = false;
+          area.focus();
           toast(`Couldn't save the fix. ${errorText(e)}`, "error");
         }
       };
       const cancel = () => {
+        if (saveBtn.disabled) return;
         editing = null;
         draw();
       };
@@ -121,6 +124,7 @@ export function mountHistory(root: HTMLElement): () => void {
           cancel();
         }
       });
+      const cancelBtn = h("button", { class: "btn btn-ghost btn-sm", type: "button", onclick: cancel }, "Cancel");
       const saveBtn = h("button", { class: "btn btn-primary btn-sm", type: "button", onclick: () => void save() }, icon("check", 16), "Save fix");
       li.classList.add("editing");
       li.append(
@@ -129,7 +133,7 @@ export function mountHistory(root: HTMLElement): () => void {
           "div",
           { class: "edit-bar" },
           h("span", { class: "hint" }, "Change the words Silas got wrong.", h("span", { class: "keys" }, keycap("Enter", "sm"), " to save, ", keycap("Esc", "sm"), " to cancel")),
-          h("div", { class: "edit-actions" }, h("button", { class: "btn btn-ghost btn-sm", type: "button", onclick: cancel }, "Cancel"), saveBtn),
+          h("div", { class: "edit-actions" }, cancelBtn, saveBtn),
         ),
       );
       requestAnimationFrame(() => {

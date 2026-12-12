@@ -78,7 +78,8 @@ channel later in Settings › Updates.
 2. On macOS, click **Allow** for **Microphone**, then turn on Silas under **Accessibility**.
    Silas moves on by itself once both are on. Windows asks for nothing. On Linux the installer
    already granted keyboard access; if setup says it can't see your key, log out and back in once.
-3. Try it in the practice box: hold the key, say a sentence, let go.
+3. Wait for **Ready** in the practice box. Hold the key, say a sentence and let go.
+   If setup stops, click **Retry download** or **Retry loading**. Your practice text stays in place.
 
 Silas lives in the menu bar (macOS) or system tray. Close the window and it keeps listening
 for your key.
@@ -153,7 +154,7 @@ It uses the model and dictionary the app uses. On macOS the command is
 - **Fix it where it typed.** Right after Silas types, backspace over a wrong word and type
   the right one. Silas follows the edit. A name it didn't know ("Argon1") is learned at
   once; an ordinary word is learned the second time you make the same fix.
-- **Fix it in History.** Click *Teach a fix* on any dictation, edit the text, save.
+- **Teach a fix.** On Home, click *Teach a fix* next to a recent dictation, or find an older one in History. Edit the text and press Enter to save.
 - **Add words.** Dictionary → Words takes names and jargon; Corrections maps what it hears
   to what you mean. Import a TypeWhisper export or another Silas dictionary.
 

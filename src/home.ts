@@ -200,6 +200,10 @@ export function mountHome(root: HTMLElement, go: Navigate): () => void {
                 { class: "recent-item" },
                 h("p", null, it.corrected ?? it.text),
                 h("time", { datetime: it.ts }, timeAgo(it.ts)),
+                h("button", {
+                  class: "link", type: "button", onclick: () => go("history", it.id),
+                  "aria-label": `Teach a fix for ${(it.corrected ?? it.text).slice(0, 60)}`,
+                }, icon("nib", 14), "Teach a fix"),
               ),
             ),
           )
@@ -223,7 +227,7 @@ export function mountHome(root: HTMLElement, go: Navigate): () => void {
   const unsubs = [
     subscribe(["state", "settings"], drawHero),
     subscribe(["stats"], drawStats),
-    subscribe(["history", "state"], drawRecent),
+    subscribe(["history", "settings"], drawRecent),
     subscribe(["update"], drawUpdate),
   ];
   return () => {

@@ -26,11 +26,11 @@ import {
 import { clear, h, icon, logo, toast } from "./ui";
 
 export type Route = "home" | "history" | "dictionary" | "model" | "settings";
-export type Navigate = (r: Route) => void;
+export type Navigate = (r: Route, editId?: string) => void;
 
-const routes: Array<{ id: Route; label: string; icon: string; mount: (root: HTMLElement, go: Navigate) => () => void }> = [
+const routes: Array<{ id: Route; label: string; icon: string; mount: (root: HTMLElement, go: Navigate, editId?: string) => () => void }> = [
   { id: "home", label: "Home", icon: "home", mount: mountHome },
-  { id: "history", label: "History", icon: "history", mount: mountHistory },
+  { id: "history", label: "History", icon: "history", mount: (root, _, id) => mountHistory(root, id) },
   { id: "dictionary", label: "Dictionary", icon: "book", mount: mountDictionary },
   { id: "model", label: "Model", icon: "model", mount: mountModels },
   { id: "settings", label: "Settings", icon: "settings", mount: mountSettings },
@@ -242,14 +242,14 @@ function shell() {
     clear(status, h("span", { class: "dot" }), h("span", null, statusText[s.status]));
   }
 
-  function go(r: Route) {
+  function go(r: Route, editId?: string) {
     current = r;
     unmount?.();
     view.replaceChildren();
     view.scrollTop = 0;
     const page = h("div", { class: `page page-${r}` });
     view.append(page);
-    unmount = routes.find((x) => x.id === r)!.mount(page, go);
+    unmount = routes.find((x) => x.id === r)!.mount(page, go, editId);
     drawNav();
   }
 

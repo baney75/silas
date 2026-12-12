@@ -1,9 +1,31 @@
-import { api, type PermissionState } from "./api";
+import { api, errorText, type AppState, type ModelProgress, type PermissionState } from "./api";
 import { modelCard } from "./models";
 import { downloadModel, hotkeyLabel, refreshModels, refreshState, selectModel, statusText, store, subscribe, updateSettings } from "./store";
-import { clear, h, icon, keycap, logo } from "./ui";
+import { clear, h, icon, keycap, logo, toast } from "./ui";
 
 type Step = "welcome" | "permissions" | "model" | "try";
+
+/** Model metadata describes the selected file. Only the engine can report readiness. */
+export function practiceStatus(
+  state: Pick<AppState, "status" | "model" | "detail">,
+  installed: boolean,
+  preparing: boolean,
+  progress?: ModelProgress,
+) {
+  const { status, model, detail } = state;
+  const message = (text: string, retry: string | null = null) => ({ text, retry });
+  if (status === "needs_model" || (status === "error" && !model)) {
+    if (!installed && progress?.stage === "downloading" && progress.total > 0) {
+      return message(`Getting the voice model · ${Math.round(100 * progress.downloaded / progress.total)}%`);
+    }
+    if (!installed && progress?.stage === "unpacking") return message("Unpacking the voice model…");
+    if (preparing || (!installed && progress?.stage === "downloading")) return message(installed ? "Loading model…" : "Getting the voice model…");
+    return installed
+      ? message("The voice model couldn't start.", "Retry loading")
+      : message("The voice model didn't download.", "Retry download");
+  }
+  return message(status === "error" && detail ? detail : statusText[status]);
+}
 
 /** Mac and Linux need the hotkey listener; without access Silas can't hear its key. */
 export function needsAccess(): boolean {
@@ -36,36 +58,54 @@ export function mountOnboarding(root: HTMLElement, onDone: () => void, opts: { s
 
   // Start the model download at once so it is done by the time permissions are.
   const recommended = () => store.models.find((x) => x.recommended) ?? store.models[0];
-  async function prepareModel() {
-    // First run: let the device registry answer (a few seconds at most) so setup downloads
-    // the model picked for this computer.
-    await api.waitDevicePick().catch(() => undefined);
-    await refreshModels();
-    const m = recommended();
-    if (!m) return;
-    if (!m.installed && !store.progress[m.id]) await downloadModel(m.id);
-    const fresh = store.models.find((x) => x.id === m.id);
-    if (fresh?.installed && !store.models.some((x) => x.active)) {
-      autoSelected = true;
-      await selectModel(m.id, true);
+  const setupModel = () => store.models.find((x) => x.active) ?? recommended();
+  let preparing = false;
+  async function prepareModel(retry = false) {
+    if (preparing) return;
+    preparing = true;
+    drawBg();
+    try {
+      if (!retry) await api.waitDevicePick().catch(() => undefined);
+      await refreshModels();
+      const m = setupModel();
+      if (!m) return;
+      const stage = store.progress[m.id]?.stage;
+      if (!m.installed && stage !== "downloading" && stage !== "unpacking") await downloadModel(m.id);
+      const fresh = store.models.find((x) => x.id === m.id);
+      if (fresh?.installed && ((retry && m.installed) || !store.models.some((x) => x.active))) {
+        autoSelected = true;
+        await selectModel(m.id, true);
+      }
+    } catch (error) {
+      toast(`Couldn't check the voice model. ${errorText(error)}`, "error");
+    } finally {
+      preparing = false;
+      drawBg();
     }
   }
+  let updatePractice: (() => void) | null = null;
   function drawBg() {
-    const m = recommended();
+    if (updatePractice) {
+      updatePractice();
+      return clear(bg);
+    }
+    const m = setupModel();
     if (!m) return clear(bg);
     const p = store.progress[m.id];
     const pct = p && p.total > 0 ? Math.round((p.downloaded / p.total) * 100) : null;
     let text = "";
     if (p && p.stage === "downloading") text = pct === null ? "Getting the voice model…" : `Getting the voice model · ${pct}%`;
     else if (p && (p.stage === "unpacking" || p.stage === "loading")) text = "Setting up the voice model…";
-    else if (m.active || (m.installed && store.state.status === "ready")) text = "Voice model ready";
-    else if (p?.stage === "error") text = "The voice model didn't download. You can retry in the next steps.";
-    bg.className = `onb-bg${m.active ? " ok" : ""}`;
-    clear(bg, text && steps[index] !== "model" ? h("span", null, m.active ? icon("check", 14) : h("span", { class: "spinner sm" }), text) : null);
+    else if (store.state.status === "ready") text = "Voice model ready";
+    else if (!preparing && !repair && (store.state.status === "needs_model" || store.state.status === "error")) text = "Voice model setup paused. Retry on the Try it screen.";
+    const ready = store.state.status === "ready";
+    bg.className = `onb-bg${ready ? " ok" : ""}`;
+    clear(bg, text && steps[index] !== "model" ? h("span", null, ready ? icon("check", 14) : preparing ? h("span", { class: "spinner sm" }) : null, text) : null);
   }
   const unsubBg = subscribe(["models", "progress", "state"], drawBg);
 
   function stopLive() {
+    updatePractice = null;
     window.clearInterval(poll);
     poll = 0;
     unsub?.();
@@ -284,7 +324,6 @@ export function mountOnboarding(root: HTMLElement, onDone: () => void, opts: { s
   }
 
   function tryIt(): HTMLElement[] {
-    if (!unsub) unsub = subscribe(["state", "progress", "models"], updateLive);
     const live = h("div", { class: "live", role: "status", "aria-live": "polite" });
     const area = h("textarea", {
       class: "try-area",
@@ -293,39 +332,36 @@ export function mountOnboarding(root: HTMLElement, onDone: () => void, opts: { s
       "aria-label": "Practice area",
       "data-autofocus": true,
     });
-    function updateLive() {
-      const s = store.state.status;
-      live.className = `live live-${s}`;
-      const m = recommended();
-      const p = m ? store.progress[m.id] : undefined;
-      const pct = p && p.total > 0 ? Math.round((p.downloaded / p.total) * 100) : null;
-      const text =
-        s === "needs_model" || (s === "loading" && p)
-          ? pct === null
-            ? "Getting the voice model…"
-            : `Getting the voice model · ${pct}%. You can try it as soon as this finishes.`
-          : statusText[s];
-      clear(live, h("span", { class: "dot" }), text);
-    }
-    updateLive();
+    const finishButton = h("button", { type: "button", onclick: () => void finish() });
+    const retry = h("button", {
+      class: "btn btn-primary btn-sm", type: "button",
+      onclick: () => {
+        area.focus();
+        void prepareModel(true);
+      },
+    });
+    updatePractice = () => {
+      const m = setupModel();
+      const status = practiceStatus(store.state, !!m?.installed, preparing, m && store.progress[m.id]);
+      live.className = `live live-${status.retry ? "error" : store.state.status}`;
+      const skippedAccess = needsAccess() || (platform === "linux" && store.state.permissions.accessibility !== "granted");
+      const ready = !skippedAccess && store.state.status === "ready";
+      finishButton.className = `btn btn-lg ${ready ? "btn-primary" : "btn-ghost"}`;
+      finishButton.textContent = ready ? "Start using Silas" : "Skip for now";
+      retry.hidden = !status.retry;
+      retry.textContent = status.retry;
+      const missingAccess = skippedAccess && store.state.status === "ready";
+      if (missingAccess) live.className = "live live-error";
+      clear(live, h("span", { class: "dot" }), missingAccess ? "Go back to finish keyboard or microphone access." : status.text);
+    };
     return [
       h("h1", { class: "onb-title" }, "Try it"),
       h("p", { class: "onb-try-line" }, "Hold ", keycap(hotkeyLabel(), "lg"), " and say something"),
       h("p", { class: "onb-body center" }, "Let go when you're done. Silas types into whatever field has focus, like this one."),
       area,
-      live,
+      h("div", { class: "practice-status" }, live, retry),
       h("p", { class: "onb-note" }, store.settings.tapToToggle ? "Tip: tap the key once for hands-free. Tap again to stop." : ""),
-      nav(
-        h(
-          "button",
-          {
-            class: "btn btn-primary btn-lg",
-            type: "button",
-            onclick: () => void finish(),
-          },
-          "Start using Silas",
-        ),
-      ),
+      nav(finishButton),
     ];
   }
 
