@@ -14,6 +14,9 @@ what you said using your spellings. The Silas Keyboard brings dictation to other
   as two paragraphs. Tap Apply to keep the change or Cancel to keep the original.
   Undo restores the exact text until the next edit or dictation. This action does
   not teach your dictionary any replacements.
+- **Spoken restart** works in the same preview. “Bring two mugs. Scratch that. Bring three mugs.”
+  offers “Bring three mugs.” Say the cue as its own sentence between two thoughts on one line.
+  Check the result before applying it. Undo restores the original.
 - **Cleanup and dictionary:** the desktop's rules, ported to Swift in `SilasCore`: fillers and
   stutters, your words (close-sounding words snap to your spelling, by Double Metaphone and
   edit distance), corrections with the common-word guard, and learning from your edits. Edit a
