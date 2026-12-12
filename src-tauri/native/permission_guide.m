@@ -48,6 +48,7 @@ static BOOL gSawSettings;
 static CFTimeInterval gStartedAt;
 static CFTimeInterval gMissingSince;
 static CFTimeInterval gDoneSince;
+static CFTimeInterval gGrantedAt;
 static NSUInteger gSettingsRequest;
 static NSTextField *gTitleLabel;
 static NSView *gDragRow;
@@ -94,6 +95,7 @@ static NSString *displayAppName(NSURL *bundleURL) {
         _appIcon = [[NSWorkspace sharedWorkspace] iconForFile:bundleURL.path];
         _appIcon.size = NSMakeSize(30, 30);
         _appName = displayAppName(bundleURL);
+        self.toolTip = _appName;
         self.accessibilityElement = YES;
         self.accessibilityRole = NSAccessibilityImageRole;
         self.accessibilityLabel = [NSString stringWithFormat:@"%@ application", _appName];
@@ -115,6 +117,15 @@ static NSString *displayAppName(NSURL *bundleURL) {
     [self addCursorRect:self.bounds cursor:NSCursor.openHandCursor];
 }
 
+- (NSRect)nameFrame {
+    return NSMakeRect(48, 0, NSWidth(self.bounds) - 48 - 78, NSHeight(self.bounds));
+}
+
+- (void)viewDidChangeEffectiveAppearance {
+    [super viewDidChangeEffectiveAppearance];
+    self.needsDisplay = YES;
+}
+
 - (void)drawRect:(NSRect)dirtyRect {
     [super drawRect:dirtyRect];
     BOOL dark = isDarkAppearance(self.effectiveAppearance);
@@ -129,24 +140,35 @@ static NSString *displayAppName(NSURL *bundleURL) {
     CGFloat iconY = floor((self.bounds.size.height - 30.0) / 2.0);
     [self.appIcon drawInRect:NSMakeRect(10.0, iconY, 30.0, 30.0)];
 
+    NSMutableParagraphStyle *style = [[NSMutableParagraphStyle alloc] init];
+    style.lineBreakMode = NSLineBreakByTruncatingMiddle;
     NSDictionary *nameAttrs = @{
+        NSParagraphStyleAttributeName: style,
         NSFontAttributeName: [NSFont systemFontOfSize:13.0 weight:NSFontWeightSemibold],
         NSForegroundColorAttributeName: [NSColor colorWithWhite:(dark ? 0.95 : 0.12) alpha:1.0],
     };
     NSSize nameSize = [self.appName sizeWithAttributes:nameAttrs];
     CGFloat textY = floor((self.bounds.size.height - nameSize.height) / 2.0);
-    [self.appName drawAtPoint:NSMakePoint(48.0, textY) withAttributes:nameAttrs];
+    NSRect name = self.nameFrame;
+    name.origin.y = textY;
+    name.size.height = ceil(nameSize.height);
+    [self.appName drawInRect:name withAttributes:nameAttrs];
 
     NSDictionary *hintAttrs = @{
-        NSFontAttributeName: [NSFont systemFontOfSize:11.0 weight:NSFontWeightMedium],
-        NSForegroundColorAttributeName: [NSColor colorWithWhite:(dark ? 0.68 : 0.42) alpha:1.0],
+        NSFontAttributeName: [NSFont systemFontOfSize:12.0 weight:NSFontWeightMedium],
+        NSForegroundColorAttributeName: [NSColor colorWithWhite:(dark ? 0.88 : 0.26) alpha:1.0],
     };
     NSString *hint = @"Drag";
     NSSize hintSize = [hint sizeWithAttributes:hintAttrs];
-    CGFloat hintX = self.bounds.size.width - hintSize.width - 12.0;
-    if (hintX > 48.0 + nameSize.width + 8.0) {
-        [hint drawAtPoint:NSMakePoint(hintX, floor((self.bounds.size.height - hintSize.height) / 2.0))
-           withAttributes:hintAttrs];
+    CGFloat hintX = NSWidth(self.bounds) - hintSize.width - 32;
+    [hint drawAtPoint:NSMakePoint(hintX, floor((NSHeight(self.bounds) - hintSize.height) / 2))
+       withAttributes:hintAttrs];
+    [hintAttrs[NSForegroundColorAttributeName] setFill];
+    for (NSInteger x = 0; x < 2; x++) {
+        for (NSInteger y = -1; y <= 1; y++) {
+            NSPoint dot = NSMakePoint(NSWidth(self.bounds) - 19 + 5*x, NSMidY(self.bounds) + 5*y);
+            [[NSBezierPath bezierPathWithOvalInRect:NSMakeRect(dot.x - 1.25, dot.y - 1.25, 2.5, 2.5)] fill];
+        }
     }
 }
 
@@ -429,7 +451,7 @@ static void openAccessibilityPaneWithRetry(void) {
 }
 
 static NSSize guideSize(NSOperatingSystemVersion version) {
-    return NSMakeSize(304.0, usesAppPicker(version) ? 84.0 : 134.0);
+    return NSMakeSize(316.0, usesAppPicker(version) ? 88.0 : 138.0);
 }
 
 static void buildPanelIfNeeded(NSSize size) {
@@ -458,13 +480,21 @@ static void buildPanelIfNeeded(NSSize size) {
     gPanel.delegate = gDelegate;
 }
 
+@interface SilasGuideSurface : NSView
+@end
+
+@implementation SilasGuideSurface
+- (void)drawRect:(NSRect)dirtyRect {
+    BOOL dark = isDarkAppearance(self.effectiveAppearance);
+    [[NSColor colorWithWhite:dark ? 0.105 : 0.98 alpha:1] setFill];
+    NSRectFill(dirtyRect);
+}
+@end
+
 static NSView *guideContent(NSURL *bundleURL, NSOperatingSystemVersion version) {
     const NSSize size = guideSize(version);
     BOOL picker = usesAppPicker(version);
-    NSVisualEffectView *bg = [[NSVisualEffectView alloc] initWithFrame:NSMakeRect(0, 0, size.width, size.height)];
-    bg.material = NSVisualEffectMaterialPopover;
-    bg.blendingMode = NSVisualEffectBlendingModeBehindWindow;
-    bg.state = NSVisualEffectStateActive;
+    NSView *bg = [[SilasGuideSurface alloc] initWithFrame:NSMakeRect(0, 0, size.width, size.height)];
     bg.wantsLayer = YES;
     bg.layer.cornerRadius = 12.0;
     bg.layer.masksToBounds = YES;
@@ -473,7 +503,7 @@ static NSView *guideContent(NSURL *bundleURL, NSOperatingSystemVersion version) 
 
     gTitleLabel = [NSTextField labelWithString:accessibilityListName(version)];
     gTitleLabel.frame = NSMakeRect(14.0, size.height - 31.0, size.width - 48.0, 18.0);
-    gTitleLabel.font = [NSFont systemFontOfSize:12.0 weight:NSFontWeightSemibold];
+    gTitleLabel.font = [NSFont systemFontOfSize:13.0 weight:NSFontWeightSemibold];
     gTitleLabel.textColor = NSColor.labelColor;
     [bg addSubview:gTitleLabel];
 
@@ -492,12 +522,12 @@ static NSView *guideContent(NSURL *bundleURL, NSOperatingSystemVersion version) 
     }
 
     NSString *help = picker
-        ? @"Use the Add button in Settings to select Silas. Review which apps Silas can control."
-        : @"Drag Silas into the list, then turn it on.\nYou can also use Add (+) in Settings.";
+        ? @"For keyboard access, use Add to select Silas.\nChoose where Silas can type."
+        : @"Drag Silas into the list or use Add (+).\nTurn on Silas for keyboard access.";
     gFallbackLabel = [NSTextField wrappingLabelWithString:help];
-    gFallbackLabel.frame = NSMakeRect(14.0, size.height - 73.0, size.width - 28.0, 37.0);
-    gFallbackLabel.font = [NSFont systemFontOfSize:12.0];
-    gFallbackLabel.textColor = NSColor.secondaryLabelColor;
+    gFallbackLabel.frame = NSMakeRect(14.0, size.height - 72.0, size.width - 28.0, 36.0);
+    gFallbackLabel.font = [NSFont systemFontOfSize:12.5];
+    gFallbackLabel.textColor = NSColor.labelColor;
     [bg addSubview:gFallbackLabel];
     return bg;
 }
@@ -516,24 +546,48 @@ static void closeGuideOnMain(void) {
     }
 }
 
-static void tickGuide(void) {
-    CFTimeInterval now = CACurrentMediaTime();
-    BOOL granted = AXIsProcessTrusted();
-    SilasGuideWindowAnalysis analysis = inspectSettingsWindows();
+static void showGranted(void) {
+    gTitleLabel.stringValue = @"Keyboard access is on";
+    gTitleLabel.alignment = NSTextAlignmentCenter;
+    NSRect bounds = gTitleLabel.superview.bounds;
+    gTitleLabel.frame = NSMakeRect(14, floor(NSMidY(bounds)) - 26, NSWidth(bounds) - 28, 18);
+    NSImage *check = [NSImage imageWithSystemSymbolName:@"checkmark.circle.fill" accessibilityDescription:nil];
+    NSImageView *success = [NSImageView imageViewWithImage:check];
+    success.imageScaling = NSImageScaleProportionallyUpOrDown;
+    success.contentTintColor = [NSColor colorWithSRGBRed:0.84 green:0.68 blue:0.27 alpha:1];
+    success.frame = NSMakeRect(NSMidX(bounds) - 12, NSMidY(bounds), 24, 24);
+    [gTitleLabel.superview addSubview:success];
+    gDragRow.hidden = YES;
+    gFallbackLabel.hidden = YES;
+}
 
-    if (granted) {
-        if (!gDone) {
-            gDone = YES;
-            gDoneSince = now;
-            gTitleLabel.stringValue = @"Silas is on";
-            gDragRow.hidden = YES;
-            gFallbackLabel.hidden = YES;
-            [NSApp activateIgnoringOtherApps:YES];
-        }
-        if (now - gDoneSince >= 1.1) {
-            closeGuideOnMain();
-            return;
-        }
+static NSView *startGuide(NSURL *url, NSOperatingSystemVersion version, BOOL granted, CFTimeInterval now) {
+    NSView *content = guideContent(url, version);
+    gDone = granted;
+    gGrantedAt = now;
+    gSawSettings = NO;
+    gUserMoved = NO;
+    gStartedAt = now;
+    gMissingSince = 0;
+    gDoneSince = 0;
+    if (granted) showGranted();
+    return content;
+}
+
+static void tickGuide(BOOL granted, CFTimeInterval now, SilasGuideWindowAnalysis analysis) {
+    if (gDone && !granted) {
+        closeGuideOnMain();
+        return;
+    }
+    if (granted && !gDone) {
+        gDone = YES;
+        gGrantedAt = now;
+        showGranted();
+        [NSApp activateIgnoringOtherApps:YES];
+    }
+    if (gDone && (gDoneSince ? now - gDoneSince >= 1.1 : now - gGrantedAt >= 10.0)) {
+        closeGuideOnMain();
+        return;
     }
 
     if (!analysis.has_settings_frame) {
@@ -572,6 +626,8 @@ static void tickGuide(void) {
     if (!gPanel.isVisible) {
         [gPanel orderFrontRegardless];
     }
+    // Cold Settings launches and blocking sheets must not consume the confirmation.
+    if (gDone && !gDoneSince && gPanel.isVisible) gDoneSince = now;
 }
 
 // Finish the guide command before the host opens the next pane. Otherwise
@@ -588,24 +644,17 @@ void silas_permission_guide_show(void) {
         if (!bundleURL.isFileURL || ![bundleURL.pathExtension.lowercaseString isEqualToString:@"app"]) {
             return;
         }
-        if (AXIsProcessTrusted()) {
-            return;
-        }
+        // A repeated request after a grant can show confirmation without taking focus.
+        BOOL granted = AXIsProcessTrusted();
         NSOperatingSystemVersion version = NSProcessInfo.processInfo.operatingSystemVersion;
         buildPanelIfNeeded(guideSize(version));
-        gPanel.contentView = guideContent(bundleURL, version);
-        gDone = NO;
-        gSawSettings = NO;
-        gUserMoved = NO;
-        gStartedAt = CACurrentMediaTime();
-        gMissingSince = 0;
-        gDoneSince = 0;
+        gPanel.contentView = startGuide(bundleURL, version, granted, CACurrentMediaTime());
         [gTimer invalidate];
         gTimer = [NSTimer scheduledTimerWithTimeInterval:0.25
                                                  repeats:YES
                                                    block:^(NSTimer *t) {
             (void)t;
-            tickGuide();
+            tickGuide(AXIsProcessTrusted(), CACurrentMediaTime(), inspectSettingsWindows());
         }];
         [[NSRunLoop mainRunLoop] addTimer:gTimer forMode:NSRunLoopCommonModes];
     });

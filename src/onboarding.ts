@@ -11,10 +11,12 @@ export function practiceStatus(
   installed: boolean,
   preparing: boolean,
   progress?: ModelProgress,
+  downloadFailed = false,
 ) {
   const { status, model, detail } = state;
   const message = (text: string, retry: string | null = null) => ({ text, retry });
-  if (status === "needs_model" || (status === "error" && !model)) {
+  const incomplete = status === "ready" && !model && !installed && downloadFailed;
+  if (incomplete || status === "needs_model" || (status === "error" && !model)) {
     if (progress?.stage === "loading") return message("Loading model…");
     if (!installed && progress?.stage === "downloading" && progress.total > 0) {
       return message(`Getting the voice model · ${Math.round(100 * progress.downloaded / progress.total)}%`);
@@ -62,8 +64,10 @@ export function mountOnboarding(root: HTMLElement, onDone: () => void, opts: { s
   const recommended = () => store.models.find((x) => x.recommended) ?? store.models[0];
   const setupModel = () => store.models.find((x) => x.active) ?? recommended();
   let preparing = false;
+  let downloadFailure = "";
   async function prepareModel(retry = false) {
     if (preparing) return;
+    downloadFailure = "";
     preparing = true;
     drawBg();
     try {
@@ -73,7 +77,12 @@ export function mountOnboarding(root: HTMLElement, onDone: () => void, opts: { s
       if (!m) return;
       const stage = store.progress[m.id]?.stage;
       if (stage === "loading" || store.state.status === "loading") return;
-      if (!m.installed && stage !== "downloading" && stage !== "unpacking") await downloadModel(m.id);
+      if (!m.installed && stage !== "downloading" && stage !== "unpacking") {
+        await downloadModel(m.id, reason => {
+          downloadFailure = reason;
+          return card.isConnected && !!practiceStatus(store.state, false, false, undefined, true).retry;
+        });
+      }
       const fresh = store.models.find((x) => x.id === m.id);
       if (fresh?.installed && ((retry && m.installed) || !store.models.some((x) => x.active))) {
         autoSelected = true;
@@ -88,6 +97,12 @@ export function mountOnboarding(root: HTMLElement, onDone: () => void, opts: { s
       drawBg();
     }
   }
+  const recoveryText = h("span", { role: "status" });
+  const retryModel = h("button", {
+    type: "button", class: "btn btn-ghost btn-sm",
+    onclick: () => void prepareModel(true),
+  });
+  const recovery = h("div", { class: "model-recovery" }, icon("x", 16), recoveryText, retryModel);
   let updatePractice: (() => void) | null = null;
   function drawBg() {
     if (updatePractice) {
@@ -95,15 +110,26 @@ export function mountOnboarding(root: HTMLElement, onDone: () => void, opts: { s
       return clear(bg);
     }
     const m = setupModel();
-    if (!m) return clear(bg);
+    if (!m) {
+      recovery.remove();
+      return clear(bg);
+    }
     const p = store.progress[m.id];
     const pct = p && p.total > 0 ? Math.round((p.downloaded / p.total) * 100) : null;
+    const ready = store.state.status === "ready" && !!store.state.model;
     let text = "";
     if (p && p.stage === "downloading") text = pct === null ? "Getting the voice model…" : `Getting the voice model · ${pct}%`;
     else if (p && (p.stage === "unpacking" || p.stage === "loading")) text = "Setting up the voice model…";
-    else if (store.state.status === "ready") text = "Voice model ready";
-    else if (!preparing && !repair && (store.state.status === "needs_model" || store.state.status === "error")) text = "Voice model setup paused. Retry on the Try it screen.";
-    const ready = store.state.status === "ready";
+    else if (ready) text = "Voice model ready";
+    const status = practiceStatus(store.state, m.installed, preparing, p, !!downloadFailure);
+    if (!repair && status.retry && steps[index] !== "model") {
+      recoveryText.textContent = status.text;
+      retryModel.textContent = status.retry;
+      recovery.title = downloadFailure;
+      if (!recovery.isConnected) card.querySelector(".onb-nav")?.before(recovery);
+    } else {
+      recovery.remove();
+    }
     bg.className = `onb-bg${ready ? " ok" : ""}`;
     clear(bg, text && steps[index] !== "model" ? h("span", null, ready ? icon("check", 14) : preparing ? h("span", { class: "spinner sm" }) : null, text) : null);
   }
@@ -185,7 +211,7 @@ export function mountOnboarding(root: HTMLElement, onDone: () => void, opts: { s
           ? h(
               "p",
               { class: "perm-fix" },
-              "Already on? Clear the old Silas entry. ",
+              "Reset removes the entry and restarts Silas. ",
               h(
                 "button",
                 {
@@ -305,7 +331,7 @@ export function mountOnboarding(root: HTMLElement, onDone: () => void, opts: { s
         { class: "perm-list" },
         permRow("Microphone", "Your voice stays on this Mac.", p.microphone, "microphone", true),
         permRow(
-          "Keyboard control",
+          "Keyboard access",
           "So Silas can notice your hotkey and type into other apps.",
           p.accessibility,
           "accessibility",
@@ -396,7 +422,7 @@ export function mountOnboarding(root: HTMLElement, onDone: () => void, opts: { s
     });
     updatePractice = () => {
       const m = setupModel();
-      const status = practiceStatus(store.state, !!m?.installed, preparing, m && store.progress[m.id]);
+      const status = practiceStatus(store.state, !!m?.installed, preparing, m && store.progress[m.id], !!downloadFailure);
       live.className = `live live-${status.retry ? "error" : store.state.status}`;
       const skippedAccess = needsAccess() || (platform === "linux" && store.state.permissions.accessibility !== "granted");
       ready = !skippedAccess && store.state.status === "ready" && !!store.state.model;
@@ -420,10 +446,11 @@ export function mountOnboarding(root: HTMLElement, onDone: () => void, opts: { s
       }
       finishButton.className = `btn btn-lg ${ready ? "btn-primary" : "btn-ghost"}`;
       finishButton.textContent = ready ? "Start using Silas" : "Skip for now";
+      live.title = status.retry && !m?.installed ? downloadFailure : "";
       retry.hidden = !status.retry;
       retry.textContent = status.retry;
-      const missingAccess = skippedAccess && store.state.status === "ready";
-      const waitingForModel = !store.state.model && store.state.status === "ready";
+      const missingAccess = !status.retry && skippedAccess && store.state.status === "ready";
+      const waitingForModel = !status.retry && !store.state.model && store.state.status === "ready";
       if (missingAccess) live.className = "live live-error";
       else if (waitingForModel) live.className = "live live-loading";
       clear(live, h("span", { class: "dot" }), missingAccess ? "Waiting for access" : waitingForModel ? "Waiting for the speech model" : status.text);

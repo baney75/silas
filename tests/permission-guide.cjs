@@ -21,7 +21,12 @@ const files = buildSync({
     };
     if (location.search.includes("onboarding")) {
       api.waitDevicePick = async () => {};
-      api.downloadModel = async () => { throw Error("Offline"); };
+      window.downloads = 0;
+      api.downloadModel = async () => { window.downloads++;
+        if (!window.online) throw Error("Offline");
+        store.progress = {};
+        window.update({status:"ready", model:"parakeet-v3"});
+       };
     }
     const get = api.getState;
     window.calls = [];
@@ -252,6 +257,18 @@ const bundle = ext => files.find(f => f.path.endsWith(ext)).text;
       await shot("welcome", width);
       await button("Get started").click();
       await shot("permissions", width);
+      assert.equal(await page.locator(".toast-error").count(), 0, "keep recovery inline, clear of the controls");
+      await page.evaluate(() => window.update({status:"error",model:"installed",detail:"Audio input unavailable"}));
+      assert.doesNotMatch(await page.locator(".onb").innerText(), /retry/i);
+      await page.evaluate(() => window.update({status:"ready",model:null}));
+      assert.doesNotMatch(await page.locator(".onb").innerText(), /Voice model ready/i);
+      const retryModel = button("Retry download");
+      assert.equal(await retryModel.count(), 1);
+      assert.match(await page.locator(".onb-card").innerText(), /voice model.*download/i);
+      await retryModel.click();
+      await retryModel.waitFor();
+      assert.equal(await page.evaluate(() => window.downloads), 2);
+      assert.equal(await page.locator(".model-recovery").getAttribute("title"), "Offline");
       await reopen.click();
       await page.clock.fastForward(11000);
       await reset.waitFor();
@@ -265,6 +282,14 @@ const bundle = ext => files.find(f => f.path.endsWith(ext)).text;
       await field.fill("Preserve this sentence");
       await button("Retry download").waitFor();
       await shot("retry", width);
+      assert.doesNotMatch(await page.locator(".practice-status").innerText(), /Waiting/);
+      await page.evaluate(() => { window.online = true; });
+      await retryModel.click();
+      await retryModel.waitFor({state:"hidden"});
+      await page.waitForFunction(() => window.engine.model === "parakeet-v3");
+      assert.equal(await page.evaluate(() => window.downloads), 3);
+      assert.equal(await page.evaluate(() => window.engine.model), "parakeet-v3");
+      assert.equal(await page.locator(".toast-error").count(), 0);
       await page.evaluate(() => {
         window.permissions = {microphone:"granted",accessibility:"granted"};
         window.update({});
