@@ -276,11 +276,12 @@ export function mountOnboarding(root: HTMLElement, onDone: () => void, opts: { s
       advancing = 0;
     }
     if (all && !advancing) advancing = window.setTimeout(async () => {
-      const step = index;
+      const pending = advancing;
       try {
         await refreshState();
-        if (advancing && index === step && !needsAccess()) leave();
+        if (pending === advancing && !needsAccess()) leave();
       } catch (error) {
+        if (pending !== advancing) return;
         advancing = 0;
         lastPermKey = "";
         toast(errorText(error), "error");
@@ -292,7 +293,7 @@ export function mountOnboarding(root: HTMLElement, onDone: () => void, opts: { s
         "p",
         { class: "onb-body" },
         all
-          ? "Silas can hear you and type for you."
+          ? "Microphone and keyboard access are on."
           : repair && p.microphone === "unknown" && p.accessibility === "granted"
             ? "Silas hasn't been allowed to use the microphone yet. Click Allow, then Allow in the macOS prompt."
             : repair
@@ -395,8 +396,10 @@ export function mountOnboarding(root: HTMLElement, onDone: () => void, opts: { s
       retry.hidden = !status.retry;
       retry.textContent = status.retry;
       const missingAccess = skippedAccess && store.state.status === "ready";
+      const waitingForModel = !store.state.model && store.state.status === "ready";
       if (missingAccess) live.className = "live live-error";
-      clear(live, h("span", { class: "dot" }), missingAccess ? "Waiting for access" : status.text);
+      else if (waitingForModel) live.className = "live live-loading";
+      clear(live, h("span", { class: "dot" }), missingAccess ? "Waiting for access" : waitingForModel ? "Waiting for the speech model" : status.text);
     };
     return [
       h("h1", { class: "onb-title" }, "Try it"),
@@ -430,6 +433,7 @@ export function mountOnboarding(root: HTMLElement, onDone: () => void, opts: { s
   requestAnimationFrame(() => (card.querySelector("[data-autofocus]") as HTMLElement | null)?.focus());
   return () => {
     window.clearTimeout(advancing);
+    advancing = 0;
     stopLive();
     unsubBg();
   };
