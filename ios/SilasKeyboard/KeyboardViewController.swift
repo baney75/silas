@@ -37,28 +37,29 @@ private final class SpaceKey: UIButton {
     var moveCursor: ((Int) -> Void)?
     private var slide = SpaceSlide()
     private var origin: CGFloat = 0
-    private var document: UUID?
 
     func begin(at x: CGFloat) {
-        document = currentDocument?()
+        guard let document = currentDocument?() else { resetSlide(); return }
         origin = x
-        slide.begin()
+        slide.begin(document: document)
+    }
+
+    func observeDocument() {
+        slide.observeDocument(currentDocument?())
     }
 
     func move(to x: CGFloat, insideKeyboard: Bool = true) {
-        guard let document, currentDocument?() == document else { resetSlide(); return }
+        observeDocument()
         let delta = slide.move(to: x - origin, insideKeyboard: insideKeyboard)
         if delta != 0 { moveCursor?(delta) }
     }
 
     func finish(at x: CGFloat, inside: Bool) {
         move(to: x)
-        document = nil
         if slide.end() && inside { typeSpace?() }
     }
 
     func resetSlide() {
-        document = nil
         slide.cancel()
     }
 
@@ -201,6 +202,7 @@ final class KeyboardViewController: UIInputViewController {
     /// Read the session and type the text waiting for this field: only the answer to a dictation
     /// started here. Text for another field waits for "type last again".
     private func refresh() {
+        space.observeDocument()
         updateReturn()
         let link = handoff
         if presses[cancel] == nil, let pending = link?.takePending(for: textDocumentProxy.documentIdentifier) {
@@ -364,6 +366,7 @@ final class KeyboardViewController: UIInputViewController {
         case .next: name = "Next"
         case .join: name = "Join"
         case .route: name = "Route"; image = "arrow.triangle.turn.up.right.diamond"
+        case .emergencyCall: name = "Emergency call"; image = "phone.fill"
         case .continue: name = "Continue"; image = "arrow.right"
         default: name = "Return"; image = "return"
         }
@@ -433,11 +436,13 @@ final class KeyboardViewController: UIInputViewController {
 
     override func textDidChange(_ textInput: UITextInput?) {
         super.textDidChange(textInput)
+        space.observeDocument()
         updateReturn()
     }
 
     override func selectionDidChange(_ textInput: UITextInput?) {
         super.selectionDidChange(textInput)
+        space.observeDocument()
         typedTail = nil
     }
 
