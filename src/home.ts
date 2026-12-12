@@ -1,4 +1,4 @@
-import { hotkeyLabel, installUpdate, refreshState, statusText, store, subscribe } from "./store";
+import { dictationStatus, hotkeyLabel, installUpdate, refreshState, statusText, store, subscribe } from "./store";
 import { clear, h, icon, keycap, num, timeAgo } from "./ui";
 import type { Navigate } from "./main";
 import { api } from "./api";
@@ -9,10 +9,9 @@ let dismissed = false;
 export function mountHome(root: HTMLElement, go: Navigate): () => void {
   const updateBar = h("div");
   const hero = h("section", { class: "hero" });
-  const banner = h("div");
   const stats = h("section", { class: "stats", "aria-label": "Your numbers" });
   const recent = h("section", { class: "recent" });
-  root.append(updateBar, hero, banner, stats, recent);
+  root.append(updateBar, hero, stats, recent);
 
   function drawUpdate() {
     const u = store.update;
@@ -52,55 +51,40 @@ export function mountHome(root: HTMLElement, go: Navigate): () => void {
     );
   }
 
+  // Leave focused recovery buttons in place while polling.
+  let lastHero = "";
   function drawHero() {
     const s = store.state;
-    const busy = s.status === "recording" || s.status === "transcribing" || s.status === "typing";
+    const state = dictationStatus(s);
+    const key = JSON.stringify([state, s.platform, s.detail, s.permissions.microphone, hotkeyLabel(), store.settings.tapToToggle]);
+    if (key === lastHero) return;
+    lastHero = key;
+    if (state === "ready") {
+      clear(
+        hero,
+        h("div", { class: "hero-line" }, h("span", null, "Hold"), keycap(hotkeyLabel(), "lg"), h("span", null, "and speak")),
+        h(
+          "p",
+          { class: "hero-sub" },
+          "Release to type",
+          store.settings.tapToToggle ? h("span", { class: "sep", "aria-hidden": "true" }, "·") : null,
+          store.settings.tapToToggle ? "Tap for hands-free" : null,
+        ),
+      );
+      return;
+    }
+    if (state !== "needs_model" && state !== "needs_key" && state !== "needs_mic") {
+      const detail = state === "error" ? s.detail : null;
+      clear(
+        hero,
+        h("div", { class: "hero-line" }, statusText[state]),
+        detail ? h("p", { class: "hero-sub" }, detail) : null,
+      );
+      return;
+    }
     clear(
       hero,
-      h(
-        "div",
-        { class: "hero-line" },
-        h("span", null, "Hold"),
-        keycap(hotkeyLabel(), "lg"),
-        h("span", null, "and speak"),
-      ),
-      h(
-        "p",
-        { class: "hero-sub" },
-        "Release to type",
-        store.settings.tapToToggle ? h("span", { class: "sep", "aria-hidden": "true" }, "·") : null,
-        store.settings.tapToToggle ? "Tap for hands-free" : null,
-      ),
-      h(
-        "div",
-        { class: `live live-${s.status}${busy ? " busy" : ""}`, role: "status", "aria-live": "polite" },
-        h("span", { class: "dot" }),
-        statusText[s.status],
-        s.status === "error" && s.detail ? h("span", { class: "live-detail" }, s.detail) : null,
-      ),
-    );
-    drawBanner();
-  }
-
-  // The key banner polls state every second. Rebuilding it each time would delete the
-  // focused Open Settings button, so it only redraws when what it says changes.
-  let shownBanner: string | null = null;
-
-  function bannerKey(s: typeof store.state): string {
-    if (s.status === "needs_model") return "model";
-    if (keyAccessMissing(s)) return `key:${s.platform}:${s.platform === "macos" ? "" : (s.detail ?? "")}`;
-    if (s.platform === "macos" && s.permissions.microphone !== "granted") return `mic:${s.permissions.microphone}`;
-    return "";
-  }
-
-  function drawBanner() {
-    const s = store.state;
-    const key = bannerKey(s);
-    if (key === shownBanner) return;
-    shownBanner = key;
-    clear(
-      banner,
-      s.status === "needs_model"
+      state === "needs_model"
         ? h(
             "div",
             { class: "banner" },
@@ -108,7 +92,7 @@ export function mountHome(root: HTMLElement, go: Navigate): () => void {
             h("div", null, h("strong", null, "Silas needs a speech model."), " It downloads once and runs on this computer."),
             h("button", { class: "btn btn-primary", type: "button", onclick: () => go("model") }, "Choose a model"),
           )
-        : keyAccessMissing(s)
+        : state === "needs_key"
           ? h(
               "div",
               { class: "banner" },
@@ -116,13 +100,13 @@ export function mountHome(root: HTMLElement, go: Navigate): () => void {
               h(
                 "div",
                 null,
-                h("strong", null, "Silas can't hear your key yet."),
+                h("strong", null, s.platform === "macos" ? "Allow keyboard access" : "Silas can't hear your key yet."),
                 // A switch that looks on may belong to an older Silas build. Turning it off and
                 // on keeps that build's signature, so only clearing the entry fixes it.
                 ...(s.platform === "macos"
                   ? [
-                      " Open Settings and follow the guide to let Silas recognize your hotkey and type.",
-                      h("p", { class: "banner-note" }, "Already on? Fix Permission clears the old Silas entry and restarts Silas."),
+                      "Follow the guide in Settings so Silas can recognize your shortcut and type for you.",
+                      h("p", { class: "banner-note" }, "Already enabled? Reset permission removes the old entry and restarts Silas."),
                     ]
                   : [` ${s.detail ?? ""}`]),
               ),
@@ -131,31 +115,25 @@ export function mountHome(root: HTMLElement, go: Navigate): () => void {
                     "span",
                     { class: "banner-actions" },
                     h("button", { class: "btn btn-primary", type: "button", onclick: () => void api.openPermission("accessibility") }, "Open Settings"),
-                    h("button", { class: "btn btn-ghost", type: "button", onclick: () => void api.fixAccessibility() }, "Fix Permission"),
+                    h("button", { class: "btn btn-ghost", type: "button", onclick: () => void api.fixAccessibility() }, "Reset permission"),
                   )
                 : null,
             )
-          : s.platform === "macos" && s.permissions.microphone !== "granted"
-            ? h(
-                "div",
-                { class: "banner" },
-                icon("mic", 20),
-                s.permissions.microphone === "denied"
-                  ? h("div", null, h("strong", null, "Silas can't use the microphone."), " Allow it in Privacy & Security, Microphone.")
-                  : h("div", null, h("strong", null, "Silas needs the microphone."), " Click Allow, then Allow in the macOS prompt."),
-                // Unknown asks once (PermissionGate); denied, or a second click, opens Settings.
-                h(
-                  "button",
-                  { class: "btn btn-primary", type: "button", onclick: () => void api.openPermission("microphone") },
-                  s.permissions.microphone === "denied" ? "Open Settings" : "Allow",
-                ),
-              )
-            : null,
+          : h(
+              "div",
+              { class: "banner" },
+              icon("mic", 20),
+              s.permissions.microphone === "denied"
+                ? h("div", null, h("strong", null, "Allow microphone access"), " Allow it in Privacy & Security, Microphone.")
+                : h("div", null, h("strong", null, "Allow microphone access"), " Choose Allow when macOS asks to use the microphone."),
+              // Unknown asks once (PermissionGate); denied, or a second click, opens Settings.
+              h(
+                "button",
+                { class: "btn btn-primary", type: "button", onclick: () => void api.openPermission("microphone") },
+                s.permissions.microphone === "denied" ? "Open Settings" : "Allow",
+              ),
+            ),
     );
-  }
-
-  function keyAccessMissing(s: typeof store.state): boolean {
-    return s.permissions.accessibility === "denied" || (s.status === "error" && (s.detail ?? "").includes("can't hear your key"));
   }
 
   function drawStats() {
@@ -203,7 +181,7 @@ export function mountHome(root: HTMLElement, go: Navigate): () => void {
         : h(
             "div",
             { class: "empty" },
-            h("p", null, "Nothing yet. Click into any text field, hold ", keycap(hotkeyLabel(), "sm"), " and say a sentence."),
+            h("p", null, "Your first dictation will appear here."),
           ),
     );
   }
@@ -212,10 +190,15 @@ export function mountHome(root: HTMLElement, go: Navigate): () => void {
   drawHero();
   drawStats();
   drawRecent();
-  // While the key banner shows, re-read permissions every second so it clears as soon as
+  // While either permission is missing, re-read permissions every second so it clears as soon as
   // macOS trusts this build, without a restart or a click back into Silas.
+  let polling = false;
   const poll = window.setInterval(() => {
-    if (keyAccessMissing(store.state)) void refreshState();
+    if (polling) return;
+    const state = dictationStatus(store.state);
+    if (state !== "needs_key" && state !== "needs_mic") return;
+    polling = true;
+    void refreshState().finally(() => { polling = false; });
   }, 1000);
   const unsubs = [
     subscribe(["state", "settings"], drawHero),

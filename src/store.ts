@@ -88,8 +88,20 @@ export function notify(topic: Topic) {
 
 export const HISTORY_LIMIT = 200;
 
+let latestRequest = 0;
 export async function refreshState() {
-  store.state = await api.getState();
+  const request = ++latestRequest;
+  const before = store.state;
+  const next = await api.getState();
+  // A focus refresh can pass an earlier permission poll. A native status event can
+  // also arrive during either read. Never restore an older status over that event.
+  if (request !== latestRequest) return;
+  const current = store.state;
+  store.state = {
+    ...next,
+    ...(before.status !== current.status || before.detail !== current.detail ? { status: current.status, detail: current.detail } : {}),
+    ...(before.app !== current.app ? { app: current.app } : {}),
+  };
   notify("state");
 }
 export async function refreshModels() {
@@ -160,7 +172,21 @@ export async function updateSettings(patch: Partial<Settings>) {
   }
 }
 
-export const statusText: Record<Status, string> = {
+type DisplayStatus = Status | "needs_key" | "needs_mic";
+
+export function dictationStatus(s: Pick<AppState, "status" | "platform" | "permissions" | "model" | "detail">): DisplayStatus {
+  if (s.status === "error") return s.detail?.includes("can't hear your key") ? "needs_key" : "error";
+  if (s.status !== "ready") return s.status;
+  if (!s.model) return "needs_model";
+  const mac = s.platform === "macos";
+  if (s.permissions.accessibility === "denied" || (mac && s.permissions.accessibility !== "granted")) return "needs_key";
+  if (mac && s.permissions.microphone !== "granted") return "needs_mic";
+  return "ready";
+}
+
+export const statusText: Record<DisplayStatus, string> = {
+  needs_key: "Keyboard access",
+  needs_mic: "Microphone access",
   loading: "Loading model…",
   needs_model: "No model yet",
   ready: "Ready",

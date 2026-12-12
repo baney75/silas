@@ -159,7 +159,7 @@ When the key listener can't start, Home offers two actions.
    [Apple requires the app picker](https://developer.apple.com/news/?id=oqng0zjk).
    In System & App Protection Override, use **Add** to select Silas and review which apps it
    can control. Silas waits for macOS to confirm the grant.
-2. **Fix Permission** (`fix_accessibility`) reads first and does nothing when Silas is
+2. **Reset permission** (`fix_accessibility`) reads first and does nothing when Silas is
    trusted. Otherwise it runs `tccutil reset Accessibility com.baney.silas` to clear Silas's
    own row. A shell waits for this process to exit and opens the same bundle with
    `--after-accessibility-fix`. The new process asks once with
@@ -183,8 +183,8 @@ Separately from signing, Silas asks as little as it can (`core/voice/src/permiss
 - Both **Allow** and **Open Settings** read first. If access is already granted, no system prompt is shown.
 - Each system prompt is shown at most once per run. A second click while still denied opens
   the Settings pane instead.
-- **Fix Permission** on Home and **Reset permission** during setup are the only
-  paths that clear Silas's TCC entry, each on a click and only when the read says Silas is not
+- **Reset permission** on Home or during setup is the only
+  action that clears Silas's TCC entry, on a click and only when the read says Silas is not
   trusted.
 
 Every read and every request or skip logs a `silas.permissions` line, so a run shows
@@ -262,6 +262,6 @@ requirement one time. Every guard above refuses that change by design, so plan i
    or the DMG.
 3. Put this in the release notes, once: "This update uses a new Apple signing certificate.
    Allow Silas in Accessibility one more time when asked." If Silas then shows "can't hear your
-   key", Fix Permission clears the old row and asks.
+   key", Reset permission clears the old row and asks.
 4. Signed nightlies fail the requirement check until this release moves the pin. After it,
    grants persist across stable and nightly updates.
