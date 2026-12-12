@@ -550,19 +550,52 @@ final class HandoffTests: XCTestCase {
         let h = Handoff(directory: dir)
         let a = UUID(), b = UUID()
         h.send(.start, document: a)
-        let old = try XCTUnwrap(h.request?.dictation)
-        h.send(.cancel, matching: old)
+        let down = h.press(phase: .listening)
+        let old = try XCTUnwrap(down.dictation)
+        h.cancel(nil, displayed: .listening)
+        XCTAssertEqual(h.request?.command, .cancel)
         h.send(.start, document: b)
         let fresh = try XCTUnwrap(h.request)
         XCTAssertNotEqual(old, fresh.dictation)
         h.send(.stop, matching: old, document: a)
         XCTAssertEqual(h.request, fresh)
-        h.send(.cancel, matching: old)
+        h.cancel(down, displayed: .listening)
         XCTAssertEqual(h.request, fresh)
         h.publish("Field B.", dictation: fresh.dictation)
         XCTAssertNil(h.takePending(for: a))
         XCTAssertEqual(h.takePending(for: b)?.text, "Field B.")
         XCTAssertNil(h.takePending(for: b))
+    }
+
+    func testCancelHeldUntilWritingStillRejectsLateText() {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let h = Handoff(directory: dir)
+        let field = UUID()
+        h.send(.start, document: field)
+        let down = h.press(phase: .listening)
+        h.setSession(.init(phase: .writing))
+        h.cancel(down, displayed: h.session().phase)
+        XCTAssertEqual(h.request?.command, .cancel)
+        h.publish("Late.", dictation: down.dictation)
+        XCTAssertNil(h.takePending(for: field))
+        h.send(.start, document: field)
+        h.cancel(nil, displayed: .writing)
+        XCTAssertEqual(h.request?.command, .start)
+    }
+
+    func testReleaseRequiresAnExistingRecording() throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let h = Handoff(directory: dir)
+        h.send(.stop, matching: nil)
+        XCTAssertNil(h.request)
+        h.send(.cancel, matching: nil)
+        XCTAssertNil(h.request)
+        h.send(.start)
+        let start = try XCTUnwrap(h.request)
+        h.send(.cancel, matching: nil)
+        XCTAssertEqual(h.request, start)
     }
 
     func testSimultaneousRefreshesClaimOneResult() {

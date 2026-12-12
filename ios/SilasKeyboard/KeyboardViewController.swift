@@ -83,7 +83,7 @@ final class KeyboardViewController: UIInputViewController {
             render()
             return
         }
-        if let pending = handoff.takePending(for: textDocumentProxy.documentIdentifier) {
+        if presses[cancel] == nil, let pending = handoff.takePending(for: textDocumentProxy.documentIdentifier) {
             type(pending.text)
         }
         phase = handoff.session().phase
@@ -123,38 +123,29 @@ final class KeyboardViewController: UIInputViewController {
         mic.setImage(UIImage(systemName: micSymbol, withConfiguration: UIImage.SymbolConfiguration(pointSize: 28, weight: .semibold)), for: .normal)
         mic.accessibilityLabel = phase == .listening ? "Stop and write" : "Dictate"
         mic.accessibilityValue = phase.rawValue
-        cancel.isHidden = phase != .listening
+        cancel.isHidden = phase != .listening && presses[cancel] == nil
         last.isEnabled = handoff?.last != nil
     }
 
     // MARK: Keys
 
     // Keep a finger that is already down from acting on the next recording.
-    private struct Press {
-        let phase: Handoff.Phase
-        let dictation: UUID?
-    }
-    private var presses: [UIButton: Press] = [:]
+    private var presses: [UIButton: Handoff.Press] = [:]
 
     @objc private func rememberPress(_ key: UIButton) {
         guard hasFullAccess else { return }
-        presses[key] = Press(phase: phase, dictation: handoff?.request?.dictation)
+        presses[key] = handoff?.press(phase: phase)
     }
 
     @objc private func forgetPress(_ key: UIButton) { presses[key] = nil }
-
-    // VoiceOver can activate the key without a touch-down event.
-    private func press(_ key: UIButton, in link: Handoff) -> Press? {
-        let down = presses.removeValue(forKey: key) ?? Press(phase: phase, dictation: link.request?.dictation)
-        return down.phase == link.session().phase ? down : nil
-    }
 
     @objc private func micTapped() {
         guard hasFullAccess, let handoff else {
             render()
             return
         }
-        guard let down = press(mic, in: handoff) else { refresh(); return }
+        let down = presses.removeValue(forKey: mic) ?? handoff.press(phase: phase)
+        guard down.phase == handoff.session().phase else { refresh(); return }
         switch down.phase {
         case .off:
             status.text = "Opening Silas…"
@@ -173,8 +164,10 @@ final class KeyboardViewController: UIInputViewController {
     }
 
     @objc private func cancelTapped() {
-        guard hasFullAccess, let handoff, let down = press(cancel, in: handoff), down.phase == .listening else { return }
-        handoff.send(.cancel, matching: down.dictation)
+        let down = presses.removeValue(forKey: cancel)
+        guard hasFullAccess else { return }
+        handoff?.cancel(down, displayed: phase)
+        refresh()
     }
 
     @objc private func lastTapped() {

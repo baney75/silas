@@ -160,6 +160,24 @@ public struct Handoff {
         return s
     }
 
+    /// The recording under a finger stays the target until release. Accessibility
+    /// activations with no touch-down event use the recording on screen.
+    public struct Press {
+        public let phase: Phase
+        public let dictation: UUID?
+    }
+
+    public func press(phase: Phase) -> Press {
+        Press(phase: phase, dictation: request?.dictation)
+    }
+
+    public func cancel(_ down: Press?, displayed: Phase) {
+        let target = down ?? press(phase: displayed)
+        // The recording may have reached writing while Cancel was held.
+        guard target.phase == .listening else { return }
+        send(.cancel, matching: target.dictation)
+    }
+
     /// A mic key tap. A start begins a dictation in the field `document`; a stop or cancel belongs
     /// to the dictation already on. `notify: false` when the tap opens Silas instead.
     /// Stop and Cancel must still match the dictation seen when the key went down.
@@ -172,11 +190,10 @@ public struct Handoff {
                 r.dictation = r.id
                 r.document = document
             } else {
-                let on = request
-                guard on?.command != .cancel, on?.dictation == dictation else { return }
+                guard let dictation, let on = request, on.command != .cancel, on.dictation == dictation else { return }
                 // iOS may give the field a new id after the trip to Silas and back.
                 r.dictation = dictation
-                r.document = document ?? on?.document
+                r.document = document ?? on.document
             }
             write(r, url("request.json"))
             sent = true
