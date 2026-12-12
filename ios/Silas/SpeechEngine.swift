@@ -43,15 +43,21 @@ actor SpeechEngine {
     private var tail: Task<Void, Never>?
 
     /// `samples` are 16 kHz mono floats.
-    func transcribe(_ samples: [Float]) async throws -> String {
+    func transcribe(_ samples: [Float], session: SpeechSlices = SpeechSlices()) async throws -> String {
         guard let manager else { throw EngineError.notReady }
         let previous = tail
         let job = Task { () async throws -> String in
             await previous?.value
-            return try await manager.transcribe(AudioPadding.padded(samples), source: .microphone).text
+            return try await session.transcribe(samples) { piece in
+                try await manager.transcribe(piece, source: .microphone).text
+            }
         }
         tail = Task { _ = try? await job.value }
-        return try await job.value
+        return try await withTaskCancellationHandler {
+            try await job.value
+        } onCancel: {
+            job.cancel()
+        }
     }
 
     /// The model is 480 MB and can be downloaded again; keep it out of iCloud backups.
