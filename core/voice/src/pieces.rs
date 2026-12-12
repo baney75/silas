@@ -23,7 +23,7 @@ const SENTENCE_PAUSE_SECONDS: f32 = 0.45;
 /// After this much unprocessed speech a shorter pause will do, or a fast talker would never get a cut.
 const IMPATIENT_AFTER_SECONDS: f32 = 15.0;
 const IMPATIENT_PAUSE_SECONDS: f32 = 0.3;
-/// Quieter than this is the absence of speech on any microphone. Room tone can read lower; it can't count as louder.
+/// The ceiling for silence. A quiet room can reveal softer speech after a pause.
 const SILENCE_RMS: f32 = 0.003;
 const FRAME_SECONDS: f32 = 0.02;
 /// A pause this long after speech, still going, is worth a guess: the speaker may be done. Shorter starts the guess
@@ -164,7 +164,7 @@ pub fn pad_quiet(audio: &mut Vec<f32>) {
     audio.resize(audio.len() + n, 0.0);
 }
 
-/// Whether audio holds nothing to transcribe.
+/// Whether every frame is under the fixed silence ceiling.
 pub fn is_silence(audio: &[f32]) -> bool {
     audio.is_empty()
         || audio
@@ -323,10 +323,14 @@ impl Cutter {
         if let Some((audio, covers)) = want.piece.and_then(|pending| self.piece(&pending)) {
             // A guess made in the pause the cutter chose, with no speech since, is that piece already.
             let cut = self.done.raw_samples + covers;
+            let quiet = guess_ends_it(&self.done, &audio);
             if let Some(g) = self.done.guess.take_if(|g| {
                 g.from == self.done.raw_samples && g.spoke <= cut && self.spoke_until <= g.upto
             }) {
-                self.add(&g.text, g.upto - g.from);
+                // A soft word can hide between the guess and the later cut. In that case
+                // keep the guess's pause as the room sample for the remaining audio.
+                let end = if quiet { g.upto } else { g.spoke };
+                self.add(&g.text, end - g.from);
                 return None;
             }
             return Some(Job::Piece { audio, covers });
@@ -401,20 +405,43 @@ impl Cutter {
     }
 }
 
-/// Whether release can take the guess as the rest's text: it starts where the pieces end and nothing after it stands
-/// out from the guess's own pause. Judged against that pause as well as `SILENCE_RMS`, the way `find_cut` judges a
-/// pause against the room, so a soft last word in a quiet room still counts as speech and the whole rest is transcribed.
+/// A soft last word can be quieter than the fixed ceiling but louder than the preceding pause.
+fn silence_threshold(pause: &[f32]) -> f32 {
+    (rms(pause).max(0.0005) * 3.0).min(SILENCE_RMS)
+}
+
+/// A guess ends inside a pause. Reuse it only if nothing stands out after that pause.
 pub fn guess_ends_it(done: &Done, rest: &[f32]) -> bool {
     done.guess.as_ref().is_some_and(|g| {
         let end = g.samples.min(rest.len());
         let pause = (GUESS_PAUSE_SECONDS * RATE as f32) as usize;
-        let room = rms(&rest[end.saturating_sub(pause)..end]);
-        let quiet = (room.max(0.0005) * 3.0).min(SILENCE_RMS);
+        let quiet = silence_threshold(&rest[end.saturating_sub(pause)..end]);
         g.from == done.raw_samples
             && rest[end..]
                 .chunks((RATE as f32 * FRAME_SECONDS) as usize)
                 .all(|f| rms(f) < quiet)
     })
+}
+
+/// A cut can land in soft speech. Use the quietest full pause heard so far to judge
+/// later frames. Trailing zero padding never supplies the room reference.
+fn only_pause_after_cut(rest: &[f32]) -> bool {
+    let Some(last) = rest.iter().rposition(|&s| s != 0.0) else { return true };
+    let frame = (RATE as f32 * FRAME_SECONDS) as usize;
+    const FRAMES: usize = (GUESS_PAUSE_SECONDS / FRAME_SECONDS) as usize;
+    let mut window = [0.0; FRAMES];
+    let mut quiet = SILENCE_RMS;
+    for (i, samples) in rest.chunks(frame).take(last / frame + 1).enumerate() {
+        let level = rms(samples);
+        if level >= quiet {
+            return false;
+        }
+        window[i % FRAMES] = level;
+        if i + 1 >= FRAMES {
+            quiet = quiet.min(silence_threshold(&window));
+        }
+    }
+    true
 }
 
 /// The whole dictation's text: what the pieces got through, then `rest`, the audio after them. If a guess covers the
@@ -432,7 +459,7 @@ pub fn transcript(
         join(&mut text, &g.text);
         return Ok(text);
     }
-    let tail = if !text.is_empty() && is_silence(rest) {
+    let tail = if !text.is_empty() && only_pause_after_cut(rest) {
         Ok(String::new())
     } else {
         transcribe(rest)
@@ -530,8 +557,12 @@ mod tests {
     const RATE: u32 = 16_000;
 
     fn speech(seconds: f32) -> Vec<f32> {
+        tone(seconds, 0.2)
+    }
+
+    fn tone(seconds: f32, peak: f32) -> Vec<f32> {
         (0..(seconds * RATE as f32) as usize)
-            .map(|i| 0.2 * (i as f32 * 0.05).sin())
+            .map(|i| peak * (i as f32 * 0.05).sin())
             .collect()
     }
 
@@ -750,7 +781,7 @@ mod tests {
     #[test]
     fn a_soft_word_after_a_guess_is_still_transcribed() {
         // #69 r1 first-F1: "thanks" said softly, under SILENCE_RMS but well above the room, after a guessed pause.
-        let soft: Vec<f32> = (0..(0.4 * RATE as f32) as usize).map(|i| 0.0028 * (i as f32 * 0.05).sin()).collect();
+        let soft = tone(0.4, 0.0028);
         assert!(is_silence(&soft), "the word is quieter than SILENCE_RMS");
         let rest = [speech(2.0), pause(0.5), soft, pause(0.3)].concat();
         let text = transcript(guessed("Guess.", 0, GUESSED), &rest, redo).unwrap();
@@ -825,6 +856,103 @@ mod tests {
         let over = [speech(10.5), pause(0.4)].concat();
         let (cutter, jobs) = run(&over);
         assert_eq!((jobs.len(), cutter.done.guesses), (0, 0), "{jobs:?}");
+    }
+
+    #[test]
+    fn a_soft_word_after_a_completed_piece_reaches_the_decoder() {
+        // Seven seconds promotes a guess. Eleven exceeds the guess limit and cuts a new piece.
+        for (seconds, promoted) in [(7.0, true), (11.0, false)] {
+            let soft = tone(0.4, 0.0028);
+            let audio = [speech(seconds), pause(0.7), soft, pause(0.3)].concat();
+            let (cutter, jobs) = run(&audio);
+            assert_eq!(cutter.done.pieces, 1);
+            assert_eq!(jobs.len(), 1);
+            assert_ne!(jobs[0].0, promoted);
+            let mut rest = audio[cutter.done.raw_samples..].to_vec();
+            pad_quiet(&mut rest);
+            assert!(is_silence(&rest), "even the word is below the fixed ceiling");
+            let prefix = cutter.done.text.clone();
+            let text = transcript(cutter.done, &rest, |input| {
+                assert_eq!(input, rest);
+                Ok("Thanks.".into())
+            })
+            .unwrap();
+            assert_eq!(text, format!("{prefix} Thanks."));
+
+            let (retry, _) = run(&audio);
+            let mut called = false;
+            let text = transcript(retry.done, &rest, |_| {
+                called = true;
+                anyhow::bail!("decoder failed")
+            })
+            .unwrap();
+            assert!(called);
+            assert_eq!(text, prefix);
+        }
+    }
+
+    #[test]
+    fn a_soft_word_can_follow_the_guess_before_the_cut() {
+        let audio = [
+            speech(7.0), pause(0.12), tone(0.12, 0.0028),
+            pause(0.7), tone(0.4, 0.0028), pause(0.3),
+        ]
+        .concat();
+        let (cutter, jobs) = run(&audio);
+        assert_eq!((cutter.done.pieces, cutter.done.guesses, jobs.len()), (1, 1, 1));
+        let rest = &audio[cutter.done.raw_samples..];
+        let prefix = cutter.done.text.clone();
+        let text = transcript(cutter.done, rest, |input| {
+            assert_eq!(input, &audio[7 * RATE as usize..]);
+            Ok("Yes, thanks.".into())
+        })
+        .unwrap();
+        assert_eq!(text, format!("{prefix} Yes, thanks."));
+    }
+
+    fn check_quieter_pause(prefix: Vec<f32>, guesses: usize) {
+        let ending = [pause(0.7), tone(0.4, 0.0028), pause(0.3)].concat();
+        let audio = [prefix, ending.clone()].concat();
+        let (cutter, _) = run(&audio);
+        assert_eq!((cutter.done.pieces, cutter.done.guesses), (1, guesses));
+        let mut rest = audio[cutter.done.raw_samples..].to_vec();
+        assert!(rest.ends_with(&ending));
+        pad_quiet(&mut rest);
+        let prefix = cutter.done.text.clone();
+        let text = transcript(cutter.done, &rest, |input| {
+            assert_eq!(input, rest);
+            Ok("Thanks.".into())
+        })
+        .unwrap();
+        assert_eq!(text, format!("{prefix} Thanks."));
+    }
+
+    #[test]
+    fn a_quieter_pause_after_soft_speech_overlapping_a_guess() {
+        check_quieter_pause([speech(7.0), pause(0.06), tone(0.18, 0.0028)].concat(), 1);
+    }
+
+    #[test]
+    fn a_quieter_pause_after_a_cut_inside_soft_speech() {
+        check_quieter_pause([speech(11.0), tone(0.5, 0.0028)].concat(), 0);
+    }
+
+    #[test]
+    fn steady_room_tone_after_a_piece_needs_no_decode_even_with_padding() {
+        for level in [0.0, 0.0005, 0.0028] {
+            let audio = [speech(7.0), tone(0.7, level)].concat();
+            for padded in [false, true] {
+                let (cutter, _) = run(&audio);
+                assert_eq!(cutter.done.pieces, 1);
+                let mut rest = audio[cutter.done.raw_samples..].to_vec();
+                if padded {
+                    pad_quiet(&mut rest);
+                }
+                let prefix = cutter.done.text.clone();
+                let text = transcript(cutter.done, &rest, |_| panic!("decoded room at {level}")).unwrap();
+                assert_eq!(text, prefix);
+            }
+        }
     }
 
     #[test]
