@@ -2222,7 +2222,7 @@ button {
 }
 .perm-text p {
   font-size: 13px;
-  color: var(--text-3);
+  color: var(--text-2);
 }
 .perm.later {
   opacity: 0.55;
@@ -2294,7 +2294,13 @@ button {
     padding-bottom: 12px;
   }
   .onb-card[data-step="permissions"] {
-    padding-block: 24px;
+    padding: 20px 28px;
+  }
+  .onb-card[data-step="permissions"] .perm-list {
+    margin-top: 16px !important;
+  }
+  .perm {
+    padding-block: 12px;
   }
   .onb-card[data-step="permissions"] .onb-nav {
     margin-top: 16px !important;

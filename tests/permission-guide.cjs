@@ -26,6 +26,10 @@ const files = buildSync({
     const get = api.getState;
     window.calls = [];
     window.permissions = {microphone:location.search.includes("both") ? "denied" : "granted",accessibility:"denied"};
+    if (location.search.includes("undecided")) window.permissions.microphone = "unknown";
+    window.settingsWrites = 0;
+    const save = api.setSettings;
+    api.setSettings = async s => { window.settingsWrites++; return save(s); };
     window.engine = {};
     api.getState = async () => {
       const state = {...await get(), ...window.engine, permissions:{...window.permissions}};
@@ -194,6 +198,7 @@ const bundle = ext => files.find(f => f.path.endsWith(ext)).text;
     await page.getByText("You're all set").waitFor();
     await page.clock.fastForward(1000);
     await page.locator(".recent-list").waitFor();
+    assert.equal(await page.evaluate(() => window.settingsWrites), 0, "repair must not resave completed setup");
     assert.equal(await banner.count(), 0);
     const button = name => page.getByRole("button", {name,exact:true});
     const shot = async (name, width) => {
@@ -209,6 +214,24 @@ const bundle = ext => files.find(f => f.path.endsWith(ext)).text;
     };
     for (const width of [820,1180]) {
       await page.setViewportSize({width,height:width === 820 ? 560 : 760});
+      for (const repair of [false, true]) {
+        await page.goto("http://silas.invalid/?platform=macos&undecided" + (repair ? "" : "&onboarding"));
+        if (!repair) await button("Get started").click();
+        await button("Allow").click();
+        await reopen.click();
+        await page.clock.runFor(10500);
+        await reset.waitFor();
+        await shot(repair ? "repair-pending" : "pending", width);
+        await page.evaluate(() => {
+          window.permissions = {microphone:"granted",accessibility:"granted"};
+          window.update({});
+          // No subsequent frontend notification. Only reading IPC again can catch this.
+          window.permissions.accessibility = "denied";
+        });
+        await page.clock.runFor(950);
+        await reopen.waitFor();
+        assert.equal(await page.evaluate(() => window.settingsWrites), 0);
+      }
       await page.goto("http://silas.invalid/?platform=macos&onboarding&both");
       await button("Get started").waitFor();
       await shot("welcome", width);
@@ -227,6 +250,15 @@ const bundle = ext => files.find(f => f.path.endsWith(ext)).text;
       await field.fill("Preserve this sentence");
       await button("Retry download").waitFor();
       await shot("retry", width);
+      await page.evaluate(() => {
+        window.permissions = {microphone:"granted",accessibility:"granted"};
+        window.update({});
+      });
+      assert.doesNotMatch(await page.locator(".onb-card").innerText(), /Preparing dictation|while Silas sets up/);
+      await page.evaluate(() => {
+        window.permissions = {microphone:"denied",accessibility:"denied"};
+        window.update({});
+      });
       assert.doesNotMatch(await page.locator(".onb-card").innerText(), /Hold |Tap again|hands-free/i);
       await page.evaluate(() => window.update({status:"loading"}));
       await shot("loading", width);

@@ -319,7 +319,9 @@ export function mountOnboarding(root: HTMLElement, onDone: () => void, opts: { s
   }
 
   async function finish() {
-    await updateSettings({ onboarded: true });
+    // Repair only runs for an already onboarded user. Complete synchronously
+    // on the verified grant, without writing settings again.
+    if (!repair) await updateSettings({ onboarded: true });
     onDone();
   }
 
@@ -375,7 +377,7 @@ export function mountOnboarding(root: HTMLElement, onDone: () => void, opts: { s
       live.className = `live live-${status.retry ? "error" : store.state.status}`;
       const skippedAccess = needsAccess() || (platform === "linux" && store.state.permissions.accessibility !== "granted");
       const ready = !skippedAccess && store.state.status === "ready" && !!store.state.model;
-      const key = JSON.stringify([ready, skippedAccess, hotkeyLabel(), store.settings.tapToToggle, store.state.status]);
+      const key = JSON.stringify([ready, skippedAccess, status.retry, hotkeyLabel(), store.settings.tapToToggle, store.state.status]);
       if (previous !== key) {
         previous = key;
         if (ready) {
@@ -384,10 +386,12 @@ export function mountOnboarding(root: HTMLElement, onDone: () => void, opts: { s
           hint.textContent = store.settings.tapToToggle ? "Tap once for hands-free. Tap again to stop." : "";
         } else {
           const busy = ["recording", "transcribing", "typing"].includes(store.state.status);
-          clear(instruction, busy ? statusText[store.state.status] : skippedAccess ? "Finish setting up access" : "Preparing dictation");
+          const paused = !!status.retry || store.state.status === "error";
+          clear(instruction, busy ? statusText[store.state.status] : skippedAccess ? "Finish setting up access"
+            : paused ? "Dictation paused" : "Preparing dictation");
           description.textContent = busy ? "" : skippedAccess
             ? "Go back to check permissions. You can still type here."
-            : "You can type here while Silas sets up the speech model.";
+            : paused ? "You can still type in the practice area." : "You can type here while Silas sets up the speech model.";
           hint.textContent = "";
         }
       }

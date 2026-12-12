@@ -34,16 +34,19 @@ static void checkIconDrag(void) {
     NSEvent *drag = mouse(NSEventTypeLeftMouseDragged, 3);
     [row mouseDown:down];
     [row mouseDragged:mouse(NSEventTypeLeftMouseDragged, 2)];
+    assert(row.starts == 0);
     [row mouseUp:mouse(NSEventTypeLeftMouseUp, 2)];
     [row mouseDragged:drag];
     assert(row.starts == 0);
     [row mouseDown:down];
     [row mouseDragged:drag];
+    assert(row.starts == 1);
     [row mouseDragged:mouse(NSEventTypeLeftMouseDragged, 12)];
     assert(row.starts == 1 && row.mouseDownEvent == nil);
     assert(NSEqualRects(row.captured.draggingFrame, row.bounds));
     NSString *file = [row.captured.item pasteboardPropertyListForType:NSPasteboardTypeFileURL];
-    assert([[NSURL URLWithString:file].path isEqualToString:url.path]);
+    NSURL *destination = [NSURL URLWithString:file];
+    assert(destination.isFileURL && [destination.path isEqualToString:url.path]);
 }
 
 static void checkVersion(NSInteger major, NSInteger minor, NSString *name, BOOL expectsDrag) {
@@ -67,7 +70,8 @@ static void checkVersion(NSInteger major, NSInteger minor, NSString *name, BOOL 
     id<NSPasteboardWriting> writer = [item item];
     NSString *file = [writer pasteboardPropertyListForType:NSPasteboardTypeFileURL];
     assert([NSURL URLWithString:file].isFileURL);
-    assert([[NSURL URLWithString:file].path isEqualToString:url.path]);
+    NSURL *destination = [NSURL URLWithString:file];
+    assert(destination.isFileURL && [destination.path isEqualToString:url.path]);
 }
 
 int main(void) {
