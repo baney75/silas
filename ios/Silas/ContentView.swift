@@ -44,15 +44,12 @@ struct PhoneLayout: View {
                 Header(model: model, showHistory: true)
                 TranscriptCard(model: model) { editing = $0 }
                 if !editing || model.status == .listening {
-                    if height == .compact {
-                        HStack {
-                            StatusLine(model: model)
-                            HoldButton(model: model, size: 72)
-                        }
-                    } else {
+                    let compact = height == .compact
+                    let layout = compact ? AnyLayout(HStackLayout()) : AnyLayout(VStackLayout(spacing: 16))
+                    layout {
                         StatusLine(model: model)
-                        HoldButton(model: model, size: 132)
-                        Hint(model: model)
+                        HoldButton(model: model, size: compact ? 72 : 132)
+                        if !compact { Hint(model: model) }
                     }
                 }
             }
@@ -326,7 +323,6 @@ struct TranscriptCard: View {
     var focusChanged: (Bool) -> Void = { _ in }
     @FocusState private var editing: Bool
     @State private var preview: SpokenFormatting?
-    @State private var undo: SpokenFormatting?
 
     private var canExport: Bool {
         !live && !editing && !model.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
@@ -405,9 +401,8 @@ struct TranscriptCard: View {
             focusChanged(now)
             if !now { model.commitEdit() }
         }
-        .onChange(of: model.selectedID) { undo = nil; preview = nil }
+        .onChange(of: model.selectedID) { preview = nil }
         .onChange(of: model.text) {
-            if undo?.matches(id: model.selectedID, text: model.text) != true { undo = nil }
             preview = nil
         }
         .onChange(of: live) { if live { preview = nil } }
@@ -430,7 +425,7 @@ struct TranscriptCard: View {
                     }
                     ToolbarItem(placement: .confirmationAction) {
                         Button("Apply") {
-                            if model.applyFormatting(edit) { undo = edit.reversed }
+                            model.applyFormatting(edit)
                             preview = nil
                         }
                         .accessibilityIdentifier("silas.apply")
@@ -443,10 +438,9 @@ struct TranscriptCard: View {
     }
 
     @ViewBuilder private var formatAction: some View {
-        if let undo, undo.matches(id: model.selectedID, text: model.text) {
+        if let undo = model.formatUndo, undo.matches(id: model.selectedID, text: model.text) {
             Button {
-                model.applyFormatting(undo)
-                self.undo = nil
+                model.undoFormatting()
             } label: {
                 Label("Undo", systemImage: "arrow.uturn.backward")
             }

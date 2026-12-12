@@ -19,10 +19,10 @@ public struct SpokenFormatting: Identifiable {
         self.result = result
     }
 
-    // Commands must follow content on the same line. Consume the recognizer's
+    // Breaks can also begin a new line. Consume the recognizer's
     // punctuation after the command, but leave the following whitespace to the next match.
     private static let command = try! NSRegularExpression(
-        pattern: #"(?i)(?<=\S)[ \t]+(comma|colon|period|question mark|exclamation (?:mark|point)|new (?:line|paragraph))[.,!?:]?(?=\s|$)"#)
+        pattern: #"(?i)(?:(?<=\S)[ \t]+|(?<=\n)[ \t]*(?=new ))(comma|period|question mark|exclamation (?:mark|point)|new (?:line|paragraph))[.,!?:]?(?=\s|$)"#)
 
     public init?(id: UUID, text: String) {
         let matches = Self.command.matches(in: text, range: NSRange(text.startIndex..., in: text))
@@ -35,7 +35,8 @@ public struct SpokenFormatting: Identifiable {
             if output.last == "\n" {
                 remaining = remaining.drop(while: { $0 == " " || $0 == "\t" })
             }
-            if capitalize, let i = remaining.firstIndex(where: { !$0.isWhitespace }) {
+            if capitalize, let i = remaining.firstIndex(where: { !$0.isWhitespace }),
+                !remaining[..<i].contains(where: \.isNewline) {
                 let word = remaining[i...].prefix(while: \.isLetter)
                 if word.first?.isLowercase == true && !word.contains(where: \.isUppercase) {
                     output += remaining[..<i] + remaining[i].uppercased()
@@ -51,15 +52,18 @@ public struct SpokenFormatting: Identifiable {
             start = span.upperBound
             let mark: String
             switch text[name].lowercased() {
-            case "new line": output += "\n"; continue
-            case "new paragraph": output += "\n\n"; continue
+            case "new line", "new paragraph":
+                let count = text[name].lowercased() == "new line" ? 1 : 2
+                let existing = output.reversed().prefix(while: \.isNewline).count
+                output += String(repeating: "\n", count: max(0, count - existing))
+                capitalize = false
+                continue
             case "comma": mark = ","
-            case "colon": mark = ":"
             case "period": mark = "."
             case "question mark": mark = "?"
             default: mark = "!"
             }
-            if let last = output.last, ".,!?:".contains(last) { output.removeLast() }
+            if output.last == "," || output.last.map(String.init) == mark { output.removeLast() }
             output += mark
             capitalize = ".!?".contains(mark)
         }

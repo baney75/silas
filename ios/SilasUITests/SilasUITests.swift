@@ -21,7 +21,11 @@ final class SilasUITests: XCTestCase {
         field.tap()
         let done = app.buttons["silas.done"]
         XCTAssertTrue(done.waitForExistence(timeout: 5))
+        let keyboard = app.keyboards.firstMatch
+        XCTAssertTrue(keyboard.waitForExistence(timeout: 5))
         XCTAssertGreaterThan(field.frame.height, 100)
+        XCTAssertLessThanOrEqual(field.frame.maxY, keyboard.frame.minY + 1)
+        XCTAssertTrue(done.isHittable)
         let sample = "Are we still on question mark New paragraph Meet at noon period"
         // Allow a repeat run on the fixture. Never edit another dictation.
         let prior = field.value as? String ?? ""

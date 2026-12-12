@@ -55,7 +55,10 @@ final class DictationModel {
     private var dictionaryLoaded = false
     @ObservationIgnored private var protectedDataObserver: NSObjectProtocol?
     private var unsavedChanges = false
-    private(set) var selectedID: UUID?
+    private(set) var formatUndo: SpokenFormatting?
+    private(set) var selectedID: UUID? {
+        didSet { if selectedID != oldValue { formatUndo = nil } }
+    }
     /// A short note under the status line ("Didn't catch that", "Copied").
     private(set) var notice: String?
     private(set) var level: Float = 0
@@ -82,7 +85,8 @@ final class DictationModel {
     /// The editor's text. Edits are saved to the selected dictation.
     var text: String = "" {
         didSet {
-            guard text != oldValue else { return }
+            guard !text.utf8.elementsEqual(oldValue.utf8) else { return }
+            formatUndo = nil
             if selectedID == nil {
                 // Typing with nothing selected (fresh install, or history emptied): keep it as a dictation.
                 guard !text.isEmpty else { return }
@@ -192,7 +196,8 @@ final class DictationModel {
             self.dictionary = merged
             self.saveDictionary()
         }
-        if let last = history.first { handoff?.setLast(last.text, date: last.date) }
+        // The keyboard already persists its last recognition. Replaying editable
+        // history here would send manual edits and formatting to another app.
     }
 
     // MARK: Dictionary file
@@ -820,8 +825,13 @@ final class DictationModel {
         commitEdit()
         history[i].text = edit.result
         text = edit.result
+        formatUndo = edit.reversed
         persist()
         return true
+    }
+
+    func undoFormatting() {
+        if let formatUndo, applyFormatting(formatUndo) { self.formatUndo = nil }
     }
 
     func copy() {
