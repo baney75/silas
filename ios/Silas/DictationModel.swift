@@ -219,6 +219,12 @@ final class DictationModel {
             case "loading": status = .loading
             case "error": status = .error("Couldn't download the speech model. Check Wi-Fi and try again.")
             case "writing": status = .writing
+            case "failed":
+                status = .ready
+                failed = (0..<2).map { _ in
+                    FailedClip(samples: [], seconds: 0, id: UUID(), date: Date(), toKeyboard: false, dictation: nil)
+                }
+                failedClipCount = failed.count
             default: status = .ready
             }
             return
@@ -730,8 +736,11 @@ final class DictationModel {
         }
     }
 
-    /// Give up on every clip that failed: delete their audio and clear the banner.
-    func discardFailedClip() {
+    var failedClipIDs: [UUID] { failed.map(\.id) }
+
+    /// An alert only covers the recordings that were present when it opened.
+    func discardFailedClip(matching ids: [UUID]) {
+        guard status == .ready, !ids.isEmpty, ids == failedClipIDs else { return }
         for f in failed {
             PendingAudio.remove(id: f.id, in: HistoryStore.directory)
         }

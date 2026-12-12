@@ -30,6 +30,27 @@ final class SilasUITests: XCTestCase {
         XCTAssertGreaterThan(field.frame.height, 44)
     }
 
+    func testDiscardConfirmation() {
+        let app = screen("failed", large: true)
+        let discard = app.buttons["silas.discard"]
+        let retry = app.buttons["Try again"]
+        XCTAssertTrue(discard.isHittable && retry.isHittable)
+        keep("recovery")
+        discard.tap()
+        let alert = app.alerts.firstMatch
+        XCTAssertTrue(alert.waitForExistence(timeout: 5))
+        XCTAssertTrue(alert.staticTexts["Delete 2 recordings?"].exists)
+        keep("confirm-discard")
+        alert.buttons["Cancel"].tap()
+        XCTAssertTrue(alert.waitForNonExistence(timeout: 5))
+        XCTAssertTrue(discard.isHittable && retry.isHittable)
+        discard.tap()
+        XCTAssertTrue(alert.waitForExistence(timeout: 5))
+        alert.buttons["Delete"].tap()
+        XCTAssertTrue(discard.waitForNonExistence(timeout: 5))
+        XCTAssertFalse(retry.exists)
+    }
+
     func testSetup() {
         for (state, label) in [("download", "37%"), ("loading", "Loading model"), ("error", "Dictation unavailable")] {
             let app = screen(state)
