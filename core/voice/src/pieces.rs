@@ -323,10 +323,14 @@ impl Cutter {
         if let Some((audio, covers)) = want.piece.and_then(|pending| self.piece(&pending)) {
             // A guess made in the pause the cutter chose, with no speech since, is that piece already.
             let cut = self.done.raw_samples + covers;
+            let quiet = guess_ends_it(&self.done, &audio);
             if let Some(g) = self.done.guess.take_if(|g| {
                 g.from == self.done.raw_samples && g.spoke <= cut && self.spoke_until <= g.upto
             }) {
-                self.add(&g.text, g.upto - g.from);
+                // A soft word can hide between the guess and the later cut. In that case
+                // keep the guess's pause as the room sample for the remaining audio.
+                let end = if quiet { g.upto } else { g.spoke };
+                self.add(&g.text, end - g.from);
                 return None;
             }
             return Some(Job::Piece { audio, covers });
@@ -871,6 +875,25 @@ mod tests {
             assert!(called);
             assert_eq!(text, prefix);
         }
+    }
+
+    #[test]
+    fn a_soft_word_can_follow_the_guess_before_the_cut() {
+        let audio = [
+            speech(7.0), pause(0.12), tone(0.12, 0.0028),
+            pause(0.7), tone(0.4, 0.0028), pause(0.3),
+        ]
+        .concat();
+        let (cutter, jobs) = run(&audio);
+        assert_eq!((cutter.done.pieces, cutter.done.guesses, jobs.len()), (1, 1, 1));
+        let rest = &audio[cutter.done.raw_samples..];
+        let prefix = cutter.done.text.clone();
+        let text = transcript(cutter.done, rest, |input| {
+            assert_eq!(input, &audio[7 * RATE as usize..]);
+            Ok("Yes, thanks.".into())
+        })
+        .unwrap();
+        assert_eq!(text, format!("{prefix} Yes, thanks."));
     }
 
     #[test]
