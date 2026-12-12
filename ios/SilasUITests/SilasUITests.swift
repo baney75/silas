@@ -60,10 +60,17 @@ final class SilasUITests: XCTestCase {
         settings.tap()
         let mic = app.buttons["silas.hold"]
         XCTAssertTrue(mic.waitForExistence(timeout: 5))
+        XCTAssertEqual(mic.label, "Record")
+        let frame = mic.frame
+        XCTAssertGreaterThanOrEqual(frame.height, 44)
         keep("allowed")
         mic.tap()
         let cancel = app.buttons["Cancel"]
         XCTAssertTrue(cancel.waitForExistence(timeout: 5))
+        XCTAssertEqual(mic.label, "Stop and write")
+        XCTAssertEqual(mic.frame, frame)
+        XCTAssertFalse(mic.frame.intersects(cancel.frame))
+        XCTAssertGreaterThanOrEqual(cancel.frame.height, 44)
         keep("listening")
         cancel.tap()
         XCTAssertFalse(element(app, "silas.selftest").exists)
@@ -72,6 +79,25 @@ final class SilasUITests: XCTestCase {
         app.activate()
         XCTAssertTrue(settings.waitForExistence(timeout: 5))
         unavailable(app)
+    }
+
+    func testSlideToCancel() {
+        let app = screen("ready")
+        let key = app.buttons["silas.hold"]
+        XCTAssertTrue(key.waitForExistence(timeout: 5))
+        let from = key.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+        let target = key.coordinate(withNormalizedOffset: CGVector(dx: 1, dy: 0.5))
+            .withOffset(CGVector(dx: 34, dy: 0))
+        let finished = element(app, "silas.selftest")
+        from.press(forDuration: 0.65, thenDragTo: target)
+        XCTAssertTrue(app.textViews["silas.transcript"].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["Cancel"].exists)
+        XCTAssertEqual(key.label, "Record")
+        XCTAssertFalse(finished.exists, "Dropping on Cancel must not finish a recording")
+
+        from.press(forDuration: 0.65, thenDragTo: target.withOffset(CGVector(dx: 0, dy: -100)))
+        XCTAssertTrue(finished.waitForExistence(timeout: 5))
+        XCTAssertEqual(finished.label, "Recording finished")
     }
 
     func testGrantAndDictationControls() {
@@ -167,6 +193,14 @@ final class SilasUITests: XCTestCase {
         XCTAssertTrue(app.buttons["silas.hold"].waitForExistence(timeout: 30))
         XCTAssertTrue(element(app, "silas.status").exists)
         keep("launch")
+        let type = app.buttons["silas.type"]
+        XCTAssertTrue(type.isHittable)
+        type.tap()
+        let done = app.buttons["silas.done"]
+        XCTAssertTrue(done.waitForExistence(timeout: 5))
+        XCTAssertTrue(done.isHittable)
+        done.tap()
+        XCTAssertTrue(type.waitForExistence(timeout: 5))
     }
 
     /// The speech model loads (downloading it on a fresh simulator) and the bundled clip,
