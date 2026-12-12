@@ -157,6 +157,7 @@ final class DictationModel {
     private var dictionarySaveTask: Task<Void, Never>?
     private var noticeTask: Task<Void, Never>?
     private var previewTask: Task<Void, Never>?
+    private var previewSession: SpeechSlices?
     /// Bumped whenever a pending start (waiting on the mic permission) must not go ahead.
     private var startToken = 0
     private var backgroundTaskID = UIBackgroundTaskIdentifier.invalid
@@ -553,6 +554,7 @@ final class DictationModel {
         }
         #endif
         guard recorder.isCapturing || force else { return }
+        let session = previewSession ?? SpeechSlices()
         stopTimers()
         machine.reset()
         let toKeyboard = captureToKeyboard
@@ -581,17 +583,19 @@ final class DictationModel {
         }
         beginBackgroundWork()
         Task {
-            await transcribe(samples, seconds: seconds, id: id, date: date, toKeyboard: toKeyboard, dictation: dictation)
+            await transcribe(samples, seconds: seconds, id: id, date: date, toKeyboard: toKeyboard, dictation: dictation, session: session)
             endBackgroundWork()
         }
     }
 
     // MARK: Live text
 
-    /// While listening, transcribe everything heard so far every second or so with the loaded
-    /// model and show it. The interval grows with the clip so a long hands-free take stays light.
+    /// Reuse completed speech between previews and finish. A new recording
+    /// gets a fresh session even if the previous call is still winding down.
     private func startPreview() {
         previewTask?.cancel()
+        let session = SpeechSlices()
+        previewSession = session
         previewTask = Task { [weak self] in
             var wait = 1.0
             while !Task.isCancelled {
@@ -600,7 +604,7 @@ final class DictationModel {
                 let samples = self.recorder.snapshot()
                 guard Double(samples.count) / Recorder.sampleRate >= 0.6 else { continue }
                 let t0 = Date()
-                guard let raw = try? await self.engine.transcribe(samples),
+                guard let raw = try? await self.engine.transcribe(samples, session: session),
                     !Task.isCancelled, self.status == .listening
                 else { continue }
                 var d = self.dictionary
@@ -625,11 +629,11 @@ final class DictationModel {
         backgroundTaskID = .invalid
     }
 
-    private func transcribe(_ samples: [Float], seconds: Double, id: UUID, date: Date, toKeyboard: Bool, dictation: UUID? = nil) async {
+    private func transcribe(_ samples: [Float], seconds: Double, id: UUID, date: Date, toKeyboard: Bool, dictation: UUID? = nil, session: SpeechSlices = SpeechSlices()) async {
         guard inFlight.insert(id).inserted else { return }
         defer { inFlight.remove(id) }
         do {
-            let raw = try await engine.transcribe(samples)
+            let raw = try await engine.transcribe(samples, session: session)
             let cleaned = dictionary.apply(raw)
             scheduleDictionarySave()
             failed.removeAll { $0.id == id }
@@ -691,6 +695,7 @@ final class DictationModel {
         maxTimer = nil
         previewTask?.cancel()
         previewTask = nil
+        previewSession = nil
         UIApplication.shared.isIdleTimerDisabled = false
     }
 
