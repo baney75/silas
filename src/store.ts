@@ -88,8 +88,31 @@ export function notify(topic: Topic) {
 
 export const HISTORY_LIMIT = 200;
 
+let latestRequest = 0;
+let statusRevision = 0;
+
+export function applyEngineStatus(status: Status, detail: string | null) {
+  const was = store.state.status;
+  statusRevision++;
+  store.state = { ...store.state, status, detail };
+  notify("state");
+  if (status === "ready" && (was === "loading" || !store.state.model)) void refreshState();
+}
+
 export async function refreshState() {
-  store.state = await api.getState();
+  const request = ++latestRequest;
+  const revision = statusRevision;
+  const before = store.state;
+  const next = await api.getState();
+  // A focus refresh can pass an earlier permission poll. A native status event can
+  // also arrive during either read. Never restore an older status over that event.
+  if (request !== latestRequest) return;
+  const current = store.state;
+  store.state = {
+    ...next,
+    ...(revision !== statusRevision ? { status: current.status, detail: current.detail } : {}),
+    ...(before.app !== current.app ? { app: current.app } : {}),
+  };
   notify("state");
 }
 export async function refreshModels() {
@@ -160,7 +183,21 @@ export async function updateSettings(patch: Partial<Settings>) {
   }
 }
 
-export const statusText: Record<Status, string> = {
+type DisplayStatus = Status | "needs_key" | "needs_mic";
+
+export function dictationStatus(s: Pick<AppState, "status" | "platform" | "permissions" | "model" | "detail">): DisplayStatus {
+  if (s.status !== "ready" && s.status !== "error") return s.status;
+  if (s.status === "ready" && !s.model) return "needs_model";
+  const mac = s.platform === "macos";
+  if (s.permissions.accessibility === "denied" || (mac && s.permissions.accessibility !== "granted")) return "needs_key";
+  if (mac && s.permissions.microphone !== "granted") return "needs_mic";
+  if (s.status === "error" && s.detail?.includes("can't hear your key")) return "needs_key";
+  return s.status;
+}
+
+export const statusText: Record<DisplayStatus, string> = {
+  needs_key: "Keyboard access",
+  needs_mic: "Microphone access",
   loading: "Loading model…",
   needs_model: "No model yet",
   ready: "Ready",

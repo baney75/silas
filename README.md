@@ -234,7 +234,7 @@ secrets. See [docs/channels.md](docs/channels.md) and [docs/signing.md](docs/sig
 
 | Problem | Fix |
 | --- | --- |
-| Holding the key does nothing (macOS) | On Home, click **Open Settings** and follow the guide. If Silas already looks enabled, **Fix Permission** clears its old entry and restarts Silas. Allow access again when macOS asks. |
+| Holding the key does nothing (macOS) | On Home, click **Open Settings** and follow the guide. If Silas already looks enabled, **Reset permission** clears its old entry and restarts Silas. Allow access again when macOS asks. |
 | Words are typed into the wrong place | Silas types where the dictation started. Click into the field before you hold the key. |
 | Nothing is typed into a Wayland app (Linux) | Hyprland and Sway work as they are. On GNOME or KDE, install `ydotool`. |
 | The AppImage won't start (Linux) | Install your distro's FUSE 2 package (`libfuse2` or `fuse2`). |

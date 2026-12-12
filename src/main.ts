@@ -19,6 +19,8 @@ import {
   refreshSync,
   setDict,
   setSync,
+  applyEngineStatus,
+  dictationStatus,
   statusText,
   store,
   subscribe,
@@ -85,8 +87,7 @@ export function modelProgress(p: ModelProgress) {
 function wireEvents() {
   void on("status", ({ status, detail }) => {
     const was = store.state.status;
-    store.state = { ...store.state, status, detail };
-    notify("state");
+    applyEngineStatus(status, detail);
     if (status === "ready" && was === "loading") void refreshModels();
   });
   void on("transcript", (item) => {
@@ -231,7 +232,7 @@ function shell() {
           icon(r.icon, 18),
           h("span", null, r.label),
           r.id === "dictionary" && pending ? h("span", { class: "nav-badge", title: `${pending} waiting` }, String(pending)) : null,
-          r.id === "model" && store.state.status === "needs_model" ? h("span", { class: "nav-dot", title: "No model installed" }) : null,
+          r.id === "model" && dictationStatus(store.state) === "needs_model" ? h("span", { class: "nav-dot", title: "No model installed" }) : null,
         ),
       ),
     );
@@ -239,9 +240,10 @@ function shell() {
 
   function drawStatus() {
     const s = store.state;
-    status.className = `side-status live-${s.status}`;
+    const state = dictationStatus(s);
+    status.className = `side-status live-${state}`;
     status.title = s.detail ?? "";
-    clear(status, h("span", { class: "dot" }), h("span", null, statusText[s.status]));
+    clear(status, h("span", { class: "dot" }), h("span", null, statusText[state]));
   }
 
   function go(r: Route, editId?: string) {

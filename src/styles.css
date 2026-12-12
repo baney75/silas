@@ -399,6 +399,8 @@ button {
   background: var(--gold);
   animation: breathe 1.2s ease-in-out infinite;
 }
+.live-needs_key .dot,
+.live-needs_mic .dot,
 .live-needs_model .dot {
   background: var(--gold);
 }
@@ -628,36 +630,35 @@ button {
 }
 
 .banner {
-  display: flex;
-  align-items: center;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
   gap: 16px;
-  padding: 16px 16px 16px 20px;
-  border-radius: var(--r);
-  background: var(--gold-soft);
-  border: 1px solid var(--gold-line);
-  color: var(--text);
+  align-items: start;
+  color: var(--text-2);
 }
 .banner > svg {
+  margin-top: 5px;
   color: var(--gold-ink);
-  flex: none;
 }
-.banner > div {
-  flex: 1;
+.banner strong {
+  display: block;
+  margin-bottom: 8px;
+  color: var(--text);
+  font: 500 28px/1.15 var(--serif);
 }
-.banner-note {
-  margin: 8px 0 0;
-  color: var(--text-3);
-}
-.banner-steps {
-  margin: 4px 0 0;
-  padding-left: 20px;
-  color: var(--text-3);
+.banner > button,
+.banner-actions {
+  grid-column: 2;
+  justify-self: start;
 }
 .banner-actions {
   display: flex;
-  flex-direction: column;
   gap: 8px;
-  flex: none;
+  flex-wrap: wrap;
+}
+.banner-note {
+  margin: 8px 0 0;
+  font-size: 13px;
 }
 
 .update-bar {
