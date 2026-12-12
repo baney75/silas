@@ -60,10 +60,19 @@ final class SilasUITests: XCTestCase {
         settings.tap()
         let mic = app.buttons["silas.hold"]
         XCTAssertTrue(mic.waitForExistence(timeout: 5))
+        XCTAssertEqual(mic.label, "Dictate")
+        XCTAssertTrue(app.staticTexts["Speak. Silas writes."].exists)
+        let idle = mic.frame
+        XCTAssertGreaterThan(idle.width, idle.height * 1.3, "The nib and its wave need a wide key")
         keep("allowed")
         mic.tap()
         let cancel = app.buttons["Cancel"]
         XCTAssertTrue(cancel.waitForExistence(timeout: 5))
+        XCTAssertEqual(mic.label, "Stop and write")
+        XCTAssertEqual(mic.frame, idle)
+        XCTAssertTrue(cancel.isHittable)
+        XCTAssertTrue(app.frame.contains(cancel.frame))
+        XCTAssertFalse(mic.frame.intersects(cancel.frame))
         keep("listening")
         cancel.tap()
         XCTAssertFalse(element(app, "silas.selftest").exists)

@@ -50,7 +50,11 @@ struct PhoneLayout: View {
                     let compact = height == .compact
                     let layout = compact ? AnyLayout(HStackLayout(spacing: 30)) : AnyLayout(VStackLayout(spacing: small ? 10 : 16))
                     layout {
-                        StatusLine(model: model)
+                        VStack(spacing: 4) {
+                            StatusLine(model: model)
+                            if compact && model.canRecord { Hint(model: model) }
+                        }
+                        .frame(maxWidth: compact ? .infinity : nil)
                         if model.canRecord {
                             HoldButton(model: model, size: compact ? 72 : small ? 100 : 132)
                             if !compact { Hint(model: model) }
@@ -89,12 +93,12 @@ struct WideLayout: View {
                     VStack(spacing: 24) {
                         Header(model: model, showHistory: false)
                         if !editing || model.status == .listening {
-                            VStack(spacing: 18) {
+                            VStack(spacing: 14) {
+                                StatusLine(model: model)
                                 if model.canRecord {
-                                    HoldButton(model: model, size: 200)
+                                    HoldButton(model: model, size: 144)
                                     Hint(model: model)
                                 }
-                                StatusLine(model: model)
                             }
                             .frame(maxWidth: .infinity, maxHeight: model.emptySetup ? .infinity : nil)
                         }
@@ -126,14 +130,15 @@ struct Header: View {
     let showHistory: Bool
 
     var body: some View {
-        HStack(spacing: 12) {
+        HStack(spacing: 8) {
             Image("Mark")
                 .resizable()
                 .frame(width: 34, height: 34)
                 .accessibilityHidden(true)
             Text("Silas").font(Theme.serif(28))
+                .lineLimit(1).minimumScaleFactor(0.75)
                 .accessibilityAddTraits(.isHeader)
-            Spacer()
+            Spacer(minLength: 0)
             if showHistory {
                 iconButton("clock.arrow.circlepath", "History") { model.sheet = .history }
             }
@@ -159,84 +164,167 @@ struct Hint: View {
     @Bindable var model: DictationModel
 
     var body: some View {
-        Group {
-            if model.status == .listening && model.handsFree {
-                Text("Hands-free. Tap again to write.")
-            } else if model.status == .listening {
-                Text("Release to write")
-            } else {
-                Text("Hold to speak · Tap for hands-free")
+        // Reserve the same space for each hint, even when the idle instructions wrap.
+        ZStack {
+            ViewThatFits(in: .horizontal) {
+                Text("Hold to speak · Tap for hands-free").fixedSize()
+                Text("Hold to speak\nTap for hands-free")
+            }
+            .opacity(model.status == .listening ? 0 : 1)
+            .accessibilityHidden(model.status == .listening)
+            if model.status == .listening {
+                Text(model.handsFree ? "Hands-free. Tap again to write." : "Release to write")
             }
         }
-        .font(.system(size: 15))
+        .font(.subheadline)
+        .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
         .foregroundStyle(Theme.text2)
         .multilineTextAlignment(.center)
+        .fixedSize(horizontal: false, vertical: true)
     }
 }
 
 // MARK: - Hold button
 
+// The four facets and wave cut from brand/icon.svg, without the app tile.
+private struct VoiceNib: View {
+    var body: some View {
+        Canvas { ctx, size in
+            let scale = size.height / 636
+            ctx.scaleBy(x: scale, y: scale)
+            ctx.translateBy(x: -350, y: -236)
+            var pen = Path()
+            pen.move(to: CGPoint(x: 512, y: 872))
+            pen.addCurve(to: CGPoint(x: 350, y: 470), control1: CGPoint(x: 492, y: 800), control2: CGPoint(x: 360, y: 640))
+            pen.addCurve(to: CGPoint(x: 396, y: 304), control1: CGPoint(x: 346, y: 400), control2: CGPoint(x: 368, y: 340))
+            pen.addLine(to: CGPoint(x: 396, y: 252))
+            pen.addQuadCurve(to: CGPoint(x: 412, y: 236), control: CGPoint(x: 396, y: 236))
+            pen.addLine(to: CGPoint(x: 612, y: 236))
+            pen.addQuadCurve(to: CGPoint(x: 628, y: 252), control: CGPoint(x: 628, y: 236))
+            pen.addLine(to: CGPoint(x: 628, y: 304))
+            pen.addCurve(to: CGPoint(x: 674, y: 470), control1: CGPoint(x: 656, y: 340), control2: CGPoint(x: 678, y: 400))
+            pen.addCurve(to: CGPoint(x: 512, y: 872), control1: CGPoint(x: 664, y: 640), control2: CGPoint(x: 532, y: 800))
+            pen.closeSubpath()
+            ctx.clip(to: pen)
+            for side: CGFloat in [-1, 1] {
+                let edge = 512 + side * 76
+                ctx.fill(Path(CGRect(x: side < 0 ? 312 : 512, y: 200, width: 200, height: 700)),
+                         with: .color(Color(hex: side < 0 ? 0xDDB451 : 0x8F6C22)))
+                var face = Path()
+                face.addLines([CGPoint(x: 512, y: 200), CGPoint(x: edge, y: 200),
+                               CGPoint(x: edge, y: 330), CGPoint(x: 512, y: 900)])
+                ctx.fill(face, with: .color(Color(hex: side < 0 ? 0xF6DE9C : 0xC49A36)))
+            }
+            ctx.blendMode = .destinationOut
+            ctx.fill(Path(CGRect(x: 396, y: 293, width: 232, height: 14)), with: .color(.black))
+            for (x, start, end): (CGFloat, CGFloat, CGFloat) in [
+                (396, 436, 500), (452, 388, 548), (512, 330, 900), (572, 388, 548), (628, 436, 500)
+            ] {
+                var slit = Path()
+                slit.move(to: CGPoint(x: x, y: start))
+                slit.addLine(to: CGPoint(x: x, y: end))
+                ctx.stroke(slit, with: .color(.black), style: StrokeStyle(lineWidth: 26, lineCap: .round))
+            }
+        }
+        .aspectRatio(324 / 636, contentMode: .fit)
+    }
+}
+
+// Reserve room for Cancel on both sides, even before recording starts.
+private struct VoiceKey: View {
+    let size: CGFloat
+    let listening: Bool
+    let level: CGFloat
+    let reduceMotion: Bool
+
+    private var meter: CGFloat {
+        listening && !reduceMotion ? min(1, max(0, level)) : 0
+    }
+
+    var body: some View {
+        GeometryReader { bounds in
+            let height = min(size, bounds.size.width / 1.85)
+            ZStack {
+                Capsule().fill(listening ? Theme.gold : Theme.surface2)
+                Capsule().strokeBorder(listening ? Theme.goldHi : Theme.gold.opacity(0.78), lineWidth: 1.5)
+                HStack(spacing: height * 0.10) {
+                    wave(height).scaleEffect(x: -1)
+                    if listening {
+                        RoundedRectangle(cornerRadius: height * 0.055, style: .continuous)
+                            .fill(Theme.primaryFg)
+                            .frame(width: height * 0.30, height: height * 0.30)
+                    } else {
+                        VoiceNib().frame(height: height * 0.65).offset(y: height * 0.022)
+                    }
+                    wave(height)
+                }
+            }
+        }
+        .animation(reduceMotion ? nil : .easeOut(duration: 0.10), value: meter)
+        .frame(maxWidth: size * 1.94)
+        .frame(height: size)
+    }
+
+    private func wave(_ height: CGFloat) -> some View {
+        let peaks: [CGFloat] = [0.11, 0.28, 0.19, 0.37, 0.205, 0.085, 0.03]
+        return HStack(spacing: height * 0.035) {
+            ForEach(peaks.indices, id: \.self) { i in
+                Capsule()
+                    .fill(listening ? Theme.primaryFg : Theme.gold)
+                    .opacity((listening ? 1 : 0.78) - Double(i) * 0.06)
+                    .frame(width: height * 0.031,
+                           height: height * max(0.031, peaks[i] * (listening ? 0.55 + meter * 1.1 : 1)))
+            }
+        }
+    }
+}
+
 struct HoldButton: View {
     @Bindable var model: DictationModel
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     var size: CGFloat = 200
     /// Resets by itself when the system cancels the touch (permission alert, call, Control Center).
     @GestureState private var pressed = false
 
     var body: some View {
         let listening = model.status == .listening
-        ZStack {
-            // Glow that follows the voice.
-            Circle()
-                .fill(Theme.gold.opacity(0.16))
-                .frame(width: size, height: size)
-                .scaleEffect(listening ? 1.08 + CGFloat(model.level) * 0.35 : 1)
-                .opacity(listening ? 1 : 0)
-                .animation(.easeOut(duration: 0.12), value: model.level)
-            Circle()
-                .fill(listening ? Theme.gold : Theme.surface2)
-                .overlay(Circle().strokeBorder(listening ? Theme.goldHi : Theme.goldLine, lineWidth: 2))
-                .frame(width: size, height: size)
-                .shadow(color: .black.opacity(0.5), radius: 16, y: 8)
-            Image(systemName: listening ? "waveform" : "mic.fill")
-                .font(.system(size: size * 0.32, weight: .medium))
-                .foregroundStyle(listening ? Theme.primaryFg : Theme.gold)
-                .symbolEffect(.variableColor.iterative, isActive: listening)
-        }
-        .scaleEffect(pressed ? 0.96 : 1)
-        .animation(.spring(response: 0.25, dampingFraction: 0.7), value: pressed)
-        .animation(.easeInOut(duration: 0.2), value: model.status)
-        .contentShape(Circle())
-        .gesture(
-            DragGesture(minimumDistance: 0)
-                .updating($pressed) { _, state, _ in state = true }
-        )
-        .onChange(of: pressed) { _, isDown in
-            if isDown { model.press() } else { model.release() }
-        }
-        .onDisappear { if pressed { model.release() } }
-        .accessibilityElement()
-        .accessibilityAddTraits(.isButton)
-        .accessibilityLabel(listening ? "Stop and write" : "Dictate")
-        .accessibilityHint(listening ? "Writes the current recording." : "Starts listening. Activate again to write what you said.")
-        .accessibilityIdentifier("silas.hold")
-        .accessibilityAction { model.toggle() }
-        .overlay(alignment: .trailing) {
-            if listening {
-                Button {
-                    model.cancel()
-                } label: {
-                    Image(systemName: "xmark")
-                        .font(.system(size: 15, weight: .bold))
-                        .foregroundStyle(Theme.text2)
-                        .frame(width: 44, height: 44)
-                        .background(Circle().fill(Theme.surface2))
-                        .overlay(Circle().strokeBorder(Theme.lineStrong))
-                }
-                .offset(x: 56)
-                .accessibilityLabel("Cancel")
-                .keyboardShortcut(.escape, modifiers: [])
+        VoiceKey(size: size, listening: listening, level: listening && !reduceMotion ? CGFloat(model.level) : 0,
+                 reduceMotion: reduceMotion)
+            .scaleEffect(!reduceMotion && pressed ? 0.975 : 1)
+            .animation(reduceMotion ? nil : .easeOut(duration: 0.12), value: pressed)
+            .contentShape(Capsule())
+            .gesture(
+                DragGesture(minimumDistance: 0)
+                    .updating($pressed) { _, state, _ in state = true }
+            )
+            .onChange(of: pressed) { _, isDown in
+                if isDown { model.press() } else { model.release() }
             }
-        }
+            .onDisappear { if pressed { model.release() } }
+            .accessibilityElement()
+            .accessibilityAddTraits(.isButton)
+            .accessibilityLabel(listening ? "Stop and write" : "Dictate")
+            .accessibilityHint(listening ? "Writes the current recording." : "Starts listening. Activate again to write what you said.")
+            .accessibilityIdentifier("silas.hold")
+            .accessibilityAction { model.toggle() }
+            .overlay(alignment: .trailing) {
+                if listening {
+                    Button {
+                        model.cancel()
+                    } label: {
+                        Image(systemName: "xmark")
+                            .font(.system(size: 15, weight: .bold))
+                            .foregroundStyle(Theme.text2)
+                            .frame(width: 44, height: 44)
+                            .background(Circle().fill(Theme.surface2))
+                            .overlay(Circle().strokeBorder(Theme.lineStrong))
+                    }
+                    .offset(x: 56)
+                    .accessibilityLabel("Cancel")
+                    .keyboardShortcut(.escape, modifiers: [])
+                }
+            }
+            .padding(.horizontal, 56)
     }
 }
 
@@ -376,7 +464,7 @@ struct TranscriptCard: View {
         VStack(alignment: .leading, spacing: compact ? 4 : 12) {
             HStack {
                 Text(model.status == .listening ? "LIVE" : "TRANSCRIPT")
-                    .foregroundStyle(model.status == .listening ? Theme.goldHi : Theme.text3)
+                    .foregroundStyle(model.status == .listening ? Theme.goldHi : Theme.text2)
                     .sectionLabel()
                 Spacer()
                 if editing {
@@ -392,8 +480,9 @@ struct TranscriptCard: View {
                     ScrollView {
                         Text(model.preview.isEmpty ? "Your words will appear here." : model.preview)
                             .font(.title3)
+                            .dynamicTypeSize(...(model.preview.isEmpty ? DynamicTypeSize.xxxLarge : .accessibility5))
                             .lineSpacing(5)
-                            .foregroundStyle(model.preview.isEmpty ? Theme.text3 : Theme.text2)
+                            .foregroundStyle(model.preview.isEmpty ? Theme.text2 : Theme.text)
                             .frame(maxWidth: .infinity, alignment: .leading)
                             .padding(.top, 8)
                             .padding(.leading, 5)
@@ -409,19 +498,16 @@ struct TranscriptCard: View {
                             .allowsHitTesting(false)
                     } else if model.text.isEmpty && !editing {
                         ViewThatFits(in: .vertical) {
-                            VStack(spacing: 12) {
-                                Image(systemName: "square.and.pencil")
-                                    .font(.largeTitle)
-                                    .foregroundStyle(Theme.gold)
-                                    .accessibilityHidden(true)
-                                Text("Tap to type")
+                            VStack(spacing: 8) {
+                                Text("Speak. Silas writes.")
                                     .font(.system(.title2, design: .serif, weight: .semibold))
-                                Text("Edit a word to teach Silas your spelling.")
+                                Text("Or tap here to type.")
                                     .font(.body)
                                     .foregroundStyle(Theme.text2)
                             }
-                            Text("Tap to type").font(.headline)
+                            Text("Tap to type").font(.headline).foregroundStyle(Theme.text2)
                         }
+                        .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
                         .multilineTextAlignment(.center)
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
                         .allowsHitTesting(false)
