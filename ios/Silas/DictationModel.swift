@@ -809,6 +809,21 @@ final class DictationModel {
 
     // MARK: Actions
 
+    /// Update history first so the editor's didSet doesn't treat punctuation as a spelling lesson.
+    @discardableResult
+    func applyFormatting(_ edit: SpokenFormatting) -> Bool {
+        guard status != .listening, status != .writing,
+            edit.matches(id: selectedID, text: text),
+            let i = history.firstIndex(where: { $0.id == edit.id }),
+            edit.matches(id: history[i].id, text: history[i].text)
+        else { return false }
+        commitEdit()
+        history[i].text = edit.result
+        text = edit.result
+        persist()
+        return true
+    }
+
     func copy() {
         commitEdit()
         UIPasteboard.general.string = text
