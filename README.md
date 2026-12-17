@@ -2,6 +2,7 @@
 
 <h1 align="center">Silas</h1>
 <p align="center"><em>Speak. Silas writes.</em></p>
+<p align="center"><a href="https://dbaney.com/silas/">Website</a> · <a href="https://github.com/baney75/silas/releases">Releases</a></p>
 
 Silas is private, on-device dictation for macOS, Windows and Linux. Hold a key, speak,
 let go, and Silas types what you said into whatever app has focus. It types real
@@ -289,8 +290,8 @@ wait and clip count. Never audio, dictated text, your name or an account. The
 the day (UTC). It never stores your IP address, browser or app headers; to limit each sender to
 20 reports a day it keeps a keyed hash of the address under a key that changes daily, and deletes
 it after 48 hours. Every stored report is open data under
-[CC0](https://creativecommons.org/publicdomain/zero/1.0/) at
-`https://silas-registry.magnus-b37.workers.dev/v1/reports.jsonl`.
+[CC0](https://creativecommons.org/publicdomain/zero/1.0/) through the Silas report service's
+public `/v1/reports.jsonl` feed.
 
 To recommend a model, Silas reads the device registry from GitHub and the shared results for your
 device type from the report service. Those requests carry your device type and nothing else.

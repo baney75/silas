@@ -5,7 +5,8 @@ Silas's "Share results" posts the benchmark report it built; the service checks 
 `registry/ingest.py` does, stores the validated fields, and keeps a per-device summary that Silas
 reads to suggest a model for hardware like yours.
 
-The app talks to `https://silas-registry.magnus-b37.workers.dev`.
+The app talks to the deployed Silas report service (configured via `SERVICE_URL` in
+`core/voice/src/benchmark.rs`). In the examples below, `$SILAS_REGISTRY_URL` is that base URL.
 
 The rules come from files in `registry/`, imported at build time and never copied:
 `suite.json` (the benchmark set), `models.json` (the models Silas offers) and, for the tests,
@@ -30,7 +31,7 @@ The body is the report JSON Silas builds. Checks run in this order:
    for that device after this report.
 
 ```sh
-curl -X POST https://silas-registry.magnus-b37.workers.dev/v1/reports \
+curl -X POST "$SILAS_REGISTRY_URL/v1/reports" \
   -H 'Content-Type: application/json' --data-binary @report.json
 ```
 
@@ -42,7 +43,7 @@ Per-device medians on the current benchmark set, read from a table updated on ea
 report. `?key=<device key>` returns just that device (or an empty `devices`).
 
 ```sh
-curl 'https://silas-registry.magnus-b37.workers.dev/v1/devices?key=macos/apple-m5/10'
+curl "$SILAS_REGISTRY_URL/v1/devices?key=macos/apple-m5/10"
 ```
 
 ```json
@@ -67,7 +68,7 @@ Up to 5,000 lines per page; when more remain the response has an `X-Next-After` 
 `?after=<id>` fetches the next page.
 
 ```sh
-curl -D - 'https://silas-registry.magnus-b37.workers.dev/v1/reports.jsonl?after=0'
+curl -D - "$SILAS_REGISTRY_URL/v1/reports.jsonl?after=0"
 ```
 
 The export is dedicated to the public domain under
@@ -107,7 +108,7 @@ one cron trigger fits the free plan's allowance.
 3. `bunx wrangler d1 migrations apply silas-registry --remote`
 4. `openssl rand -hex 32 | bunx wrangler secret put RATE_KEY`
 5. `bunx wrangler deploy`
-6. Read it back: `curl https://silas-registry.magnus-b37.workers.dev/v1/devices`
+6. Read it back: `curl "$SILAS_REGISTRY_URL/v1/devices"`
 
 ## Develop
 
