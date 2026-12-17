@@ -2,12 +2,16 @@
 
 <h1 align="center">Silas</h1>
 <p align="center"><em>Speak. Silas writes.</em></p>
-<p align="center"><a href="https://dbaney.com/silas/">Website</a> · <a href="https://github.com/baney75/silas/releases">Releases</a></p>
+<p align="center"><a href="https://dbaney.com/silas/">Website</a> · <a href="https://github.com/baney75/silas/releases">Releases</a> · <a href="#install">One-line install</a></p>
 
-Silas is private, on-device dictation for macOS, Windows and Linux. Hold a key, speak,
-let go, and Silas types what you said into whatever app has focus. It types real
-keystrokes, so apps never show a paste prompt and your clipboard is left alone. It learns
-your words as you fix them.
+Cloud dictation sends private speech to remote servers, and clipboard-based tools overwrite your clipboard or trigger paste prompts. Silas is private, on-device dictation for macOS, Windows, and Linux: hold a key, speak, let go, and Silas types real keystrokes into whatever app has focus while learning your vocabulary locally.
+
+| | |
+| --- | --- |
+| **Live site** | **[dbaney.com/silas](https://dbaney.com/silas/)** · [Releases](https://github.com/baney75/silas/releases) |
+| **Architecture** | Tauri 2 (Rust `polycarp-voice` core + TypeScript UI), local quantized speech models on `transcribe.cpp` / ONNX, real OS keystrokes (including Wayland virtual-keyboard), zero audio upload |
+| **Benchmarks** | **9 local models** measured across **250 clips** (English, accented, noise, code) on a 4-core laptop CPU; default **Parakeet v3** (485 MB) hits **4.4% WER overall / 12.0% accented** in ~1 s, with SHA-256 pinned downloads and hardware-aware model selection |
+| **Quick start** | macOS/Linux: `curl -fsSL https://raw.githubusercontent.com/baney75/silas/main/install.sh \| sh` · Windows: `irm https://raw.githubusercontent.com/baney75/silas/main/install.ps1 \| iex` |
 
 <p align="center"><img src="docs/home.png" width="720" alt="Silas home screen: hold Right Command and speak, with words dictated today and recent dictations"></p>
 
